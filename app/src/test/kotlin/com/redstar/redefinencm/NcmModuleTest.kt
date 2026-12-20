@@ -5,6 +5,7 @@ import android.app.Application
 import android.app.Instrumentation
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
 import io.github.libxposed.api.XposedInterface
@@ -159,7 +160,7 @@ class NcmModuleTest {
         assertEquals(1, calls)
         assertEquals(1, host.registrations)
         assertHooks("newApplication", "callApplicationOnCreate", "release", "setActive",
-            "callActivityOnResume", "callActivityOnNewIntent")
+            "callActivityOnResume", "callActivityOnNewIntent", "dispatchTouchEvent")
         create { null }
         assertEquals(1, host.registrations)
     }
@@ -169,8 +170,37 @@ class NcmModuleTest {
         var calls = 0
         create { calls++; null }
         assertEquals(1, calls)
-        assertHooks("newApplication", "callApplicationOnCreate", "callActivityOnResume", "callActivityOnNewIntent")
+        assertHooks("newApplication", "callApplicationOnCreate", "callActivityOnResume", "callActivityOnNewIntent",
+            "dispatchTouchEvent")
         assertEquals(1, host.registrations)
+    }
+
+    @Test fun touchObserverPassesThroughTheHostResultAndExceptionsExactlyOnce() {
+        load()
+        create { null }
+        val controller = Robolectric.buildActivity(com.netease.cloudmusic.activity.MainActivity::class.java).setup()
+        val event = MotionEvent.obtain(0, 1, MotionEvent.ACTION_UP, 10f, 10f, 0)
+        var calls = 0
+        fun dispatchTouch(proceed: () -> Boolean) = hook("dispatchTouchEvent").intercept(
+            dispatch<XposedInterface.Chain> { action, _ ->
+                when (action) {
+                    "getThisObject" -> controller.get()
+                    "getArg" -> event
+                    "proceed" -> { calls++; proceed() }
+                    else -> error(action)
+                }
+            }
+        )
+        try {
+            assertEquals(true, dispatchTouch { true })
+            assertEquals(false, dispatchTouch { false })
+            val failure = IllegalStateException("host dispatch")
+            assertSame(failure, assertThrows(IllegalStateException::class.java) { dispatchTouch { throw failure } })
+            assertEquals(3, calls)
+        } finally {
+            event.recycle()
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun followsTheActualApplicationOnlyAfterResumeAndOnlyOnce() {

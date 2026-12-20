@@ -82,7 +82,8 @@ class ModuleLayerTest {
     @Test fun allFeaturesCanBeRestoredFromNativeSettings() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
-        val off = Options(false, false, false, false, false, false, false)
+        assertFalse(Options.load(activity).floatingDock)
+        val off = Options(false, false, false, false, false, false, false, floatingDock = true)
         off.save(activity)
         assertEquals(off, Options.load(activity))
         assertNull(surfaceFor(activity)) // An ordinary window has neither player nor settings content.

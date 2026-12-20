@@ -10,15 +10,17 @@ import kotlin.math.roundToInt
 
 // 9.6.43: only inspect the outer pager's attached pages. Never resize the fragment,
 // ViewPager2 page frame, navigation bar or mini player.
-private const val MAIN_PAGER = 0x7f091fd4
-private const val MAIN_LIST = 0x7f091ff1
+internal const val MAIN_PAGER = 0x7f091fd4
+internal const val MAIN_LIST = 0x7f091ff1
 private const val DISCOVERY_LAYOUT = 0x7f090f34
 private const val DISCOVERY_TABS = 0x7f094924
 private const val DISCOVERY_FLOOR = 0x7f091063
 private const val FEED = 0x7f092156
-private const val MINE_PROXY = 0x7f0924a4
+internal const val MINE_PROXY = 0x7f0924a4
 
-internal class MainPages(private val activity: Activity, private val slim: SlimStore? = null) : ViewTreeObserver.OnGlobalLayoutListener {
+internal class MainPages(
+    private val activity: Activity, private val slim: SlimStore? = null, val dock: FloatingDock? = null,
+) : ViewTreeObserver.OnGlobalLayoutListener {
     private val decor = activity.window.decorView
     private var list: ViewGroup? = null
     private val pages = mutableMapOf<ViewGroup, WidePage>()
@@ -32,10 +34,16 @@ internal class MainPages(private val activity: Activity, private val slim: SlimS
         orientationChecked = false
         decor.viewTreeObserver.addOnGlobalLayoutListener(this)
         if (decor.isAttachedToWindow) onGlobalLayout()
+        dock?.resume()
     }
 
     fun pause() {
         resumed = false
+        pausePageLayouts()
+        dock?.pause()
+    }
+
+    private fun pausePageLayouts() {
         decor.viewTreeObserver.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(this)
         pages.values.forEach { it.pause() }
     }
@@ -44,6 +52,7 @@ internal class MainPages(private val activity: Activity, private val slim: SlimS
         pause()
         clearPages()
         list = null
+        dock?.close()
     }
 
     private fun clearPages() {
@@ -92,7 +101,9 @@ internal class MainPages(private val activity: Activity, private val slim: SlimS
                 page.update()
             }
         } catch (_: RuntimeException) {
-            close()
+            pausePageLayouts()
+            clearPages()
+            list = null
         }
     }
 
@@ -100,11 +111,15 @@ internal class MainPages(private val activity: Activity, private val slim: SlimS
         if (root.id == MINE_PROXY) return slim?.let { store ->
             MineHeader(root, store::off).also { store.minePage = java.lang.ref.WeakReference(it) }
         }
-        if (root.direct(DISCOVERY_FLOOR) == null) return null
-        val container = root.direct(DISCOVERY_LAYOUT) ?: root.direct(DISCOVERY_TABS) ?: return null
-        val feed = container.findViewById<View>(FEED) as? ViewGroup ?: return null
-        if (feed.javaClass.simpleName != "MixContainerRecyclerView") return null
-        return HomeRecommendations(feed)
+        return root.discoveryFeed()?.let(::HomeRecommendations)
+    }
+}
+
+internal fun ViewGroup.discoveryFeed(): ViewGroup? {
+    if (direct(DISCOVERY_FLOOR) == null) return null
+    val container = direct(DISCOVERY_LAYOUT) ?: direct(DISCOVERY_TABS) ?: return null
+    return container.findViewById<ViewGroup>(FEED)?.takeIf {
+        it.javaClass.name == "$HOST_CODE.dsl.container.view.MixContainerRecyclerView"
     }
 }
 

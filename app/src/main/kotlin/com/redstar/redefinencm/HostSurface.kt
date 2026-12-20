@@ -37,6 +37,7 @@ internal class HostSurface(
     private val verifySelection: suspend (Selection) -> Boolean = { false },
     presentation: HostPresentation? = null,
     private val slim: SlimStore? = null,
+    private val floatingDockAvailable: Boolean = false,
 ) : AutoCloseable {
     private val decor = activity.window.decorView as FrameLayout
     private var panel: AutoCloseable? = null
@@ -334,7 +335,8 @@ internal class HostSurface(
             }, onBack = ::back, slim = slim, showSlim = slimSettings,
                 openSlim = { route.slimSettings = true; slimSettings = true },
                 showTabs = tabEditor, openTabs = { route.tabEditor = true; tabEditor = true },
-                openOriginal = if (kind == SurfaceKind.PLAYER) ::original else null)
+                openOriginal = if (kind == SurfaceKind.PLAYER) ::original else null,
+                floatingDockAvailable = floatingDockAvailable)
         } else if (item != null && item.sample.media != null && time != null) {
             val backgrounds = remember { SystemBarBackgrounds() }
             val lightBars = backgrounds.darkest?.not() ?: light

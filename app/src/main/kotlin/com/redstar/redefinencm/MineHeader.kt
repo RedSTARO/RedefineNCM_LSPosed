@@ -135,35 +135,38 @@ internal class MineParts(
 
     companion object {
         fun find(proxy: ViewGroup): MineParts? {
-            val content = proxy.direct(0x7f09304b)?.direct(0x7f09303f) ?: return null
-            var group = content.group(0) ?: return null
-            // Only follow the single-child root chain, never descend into the playlists.
-            repeat(9) {
-                val first = group.group(0) ?: return null
-                if (first.javaClass.simpleName == "ReactScrollView") {
-                    val bar = group.group(1) ?: return null
-                    val stack = first.group(0) ?: return null
-                    val base = if (stack.group(0)?.javaClass?.simpleName == "NMLoadingLottieView") 1 else 0
-                    if (stack.childCount != 3 + base) return null
-                    val cover = stack.group(base) ?: return null
-                    val tabs = stack.group(base + 1) ?: return null
-                    val body = stack.group(base + 2) ?: return null
-                    if (tabs.javaClass.simpleName !in setOf("ReactHorizontalScrollView", "ReactViewGroup") ||
-                        body.group(0)?.javaClass?.simpleName != "NestedScrollableHost") return null
-                    val last = cover.group(cover.childCount - 1) ?: return null
-                    val info = if (last.javaClass.simpleName == "RNCMaskedView") cover.group(cover.childCount - 2) ?: return null else last
-                    val profile = info.group(0) ?: return null
-                    val shortcuts = info.group(1) ?: return null
-                    if (profile.bottom != shortcuts.top || shortcuts.height !in proxy.dp(28)..proxy.dp(72) ||
-                        profile.width != proxy.width || bar.height !in proxy.dp(42)..proxy.dp(145)) return null
-                    return MineParts(first, cover, tabs, body, profile, bar, info).takeIf { it.valid(proxy) }
-                }
-                if (group.childCount != 1) return null
-                group = first
-            }
-            return null
+            val scroll = proxy.mineRootScroll() ?: return null
+            val bar = (scroll.parent as? ViewGroup)?.group(1) ?: return null
+            val stack = scroll.group(0) ?: return null
+            val base = if (stack.group(0)?.javaClass?.simpleName == "NMLoadingLottieView") 1 else 0
+            if (stack.childCount != 3 + base) return null
+            val cover = stack.group(base) ?: return null
+            val tabs = stack.group(base + 1) ?: return null
+            val body = stack.group(base + 2) ?: return null
+            if (tabs.javaClass.simpleName !in setOf("ReactHorizontalScrollView", "ReactViewGroup") ||
+                body.group(0)?.javaClass?.simpleName != "NestedScrollableHost") return null
+            val last = cover.group(cover.childCount - 1) ?: return null
+            val info = if (last.javaClass.simpleName == "RNCMaskedView") cover.group(cover.childCount - 2) ?: return null else last
+            val profile = info.group(0) ?: return null
+            val shortcuts = info.group(1) ?: return null
+            if (profile.bottom != shortcuts.top || shortcuts.height !in proxy.dp(28)..proxy.dp(72) ||
+                profile.width != proxy.width || bar.height !in proxy.dp(42)..proxy.dp(145)) return null
+            return MineParts(scroll, cover, tabs, body, profile, bar, info).takeIf { it.valid(proxy) }
         }
     }
+}
+
+internal fun ViewGroup.mineRootScroll(): ViewGroup? {
+    val content = direct(0x7f09304b)?.direct(0x7f09303f) ?: return null
+    var group = content.group(0) ?: return null
+    // Only follow the single-child root chain, never descend into the playlists.
+    repeat(9) {
+        val first = group.group(0) ?: return null
+        if (first.javaClass.name == "com.facebook.react.views.scroll.ReactScrollView") return first
+        if (group.childCount != 1) return null
+        group = first
+    }
+    return null
 }
 
 internal data class ProfilePlan(val reduction: Int, val positions: Map<View, Pair<Int, Int>>)

@@ -88,6 +88,7 @@ internal fun ModuleSettings(
     openSlim: () -> Unit = {},
     showTabs: Boolean = false,
     openTabs: () -> Unit = {},
+    floatingDockAvailable: Boolean = false,
 ) {
     val dark = isSystemInDarkTheme()
     val page = if (dark) Color(0xff0d0d12) else Color(0xfff5f5f7)
@@ -129,6 +130,11 @@ internal fun ModuleSettings(
                     BasicText("已识别 ${entries.size} · 已停用 ${entries.count { it.blocked }}  ›", style = ui.detail)
                 }
             }
+            if (floatingDockAvailable) ui.Section("浏览页") {
+                ui.Option("悬浮底栏", options.floatingDock, "保留原版导航和播放条；宽屏点按左右半边可换位") {
+                    onChange(options.copy(floatingDock = it))
+                }
+            }
             ui.Section("播放页") {
                 ui.Option("新版播放页", options.player, "关闭后使用网易云音乐原播放页") {
                     onChange(options.copy(player = it))
@@ -156,7 +162,7 @@ internal fun ModuleSettings(
             BasicText("优先使用内嵌或原播放器已加载的歌词。联网查词不携带账号或登录凭证。长按桌面应用图标，选择「模块设置」即可进入此页。",
                 Modifier.padding(horizontal = ui.inset), style = ui.detail)
             if (openOriginal != null) ui.Action("本次使用原播放器", openOriginal)
-            ui.Action("恢复播放与歌词默认设置") { onChange(Options()) }
+            ui.Action("恢复播放与歌词默认设置") { onChange(Options(floatingDock = options.floatingDock)) }
         }
     }
 }

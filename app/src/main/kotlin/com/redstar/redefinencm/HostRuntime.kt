@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import java.util.WeakHashMap
 
 internal enum class SurfaceKind { PLAYER, SETTINGS }
+internal const val MAIN_ACTIVITY = "$HOST_CODE.activity.MainActivity"
 
 internal fun surfaceFor(activity: Activity): SurfaceKind? = when {
     playerRoot(activity) != null -> SurfaceKind.PLAYER
@@ -50,6 +51,9 @@ internal class HostRuntime(
     private var token: MediaSession.Token? = null
     private var front: HostSurface? = null
     private val lock = Mutex()
+    var floatingDockAvailable = false
+
+    fun dockForTouch(activity: Activity): FloatingDock? = mainPages[activity]?.dock?.takeIf { it.tracksTaps }
 
     fun onInstrumentedResume(activity: Activity) {
         if (activity.packageName != ownerPackage || activity.isFinishing || activity.isDestroyed) return
@@ -68,11 +72,14 @@ internal class HostRuntime(
         routes.getOrPut(activity) { Route() }.apply {
             settings = true; slimSettings = false; tabEditor = false; native = false
         }
-        if (pending?.activity === activity || front?.activity === activity || mainPages[activity]?.resumed == true) {
-            mainPages[activity]?.pause()
+        val main = mainPages[activity]
+        if (pending?.activity === activity || front?.activity === activity || main?.resumed == true) {
+            // An in-place settings dialog takes window focus, not the Activity lifecycle.
+            // Wait for the normal focus callback rather than pausing the visible dock.
             stop()
             activity.window.decorView.post {
-                if (!activity.isFinishing && !activity.isDestroyed && activity.hasWindowFocus()) onActivityResumed(activity)
+                val foreground = main?.resumed ?: activity.hasWindowFocus()
+                if (foreground && !activity.isFinishing && !activity.isDestroyed) onActivityResumed(activity)
             }
         }
     }
@@ -85,8 +92,10 @@ internal class HostRuntime(
             receive(activity, activity.intent)
             // The launcher aliases all instantiate MainActivity. Keep its page geometry
             // across pauses (including the player and the settings shortcut).
-            val main = activity.javaClass.name == "$HOST_CODE.activity.MainActivity"
-            if (main) mainPages.getOrPut(activity) { MainPages(activity, slim) }.resume()
+            val main = activity.javaClass.name == MAIN_ACTIVITY
+            if (main) mainPages.getOrPut(activity) {
+                MainPages(activity, slim, if (floatingDockAvailable) FloatingDock(activity) else null)
+            }.let { if (!it.resumed) it.resume() }
             if (routes[activity]?.let { it.settings && !it.playback } == true) {
                 mount(activity, SurfaceKind.SETTINGS)
                 return
@@ -166,7 +175,8 @@ internal class HostRuntime(
             CoroutineExceptionHandler { _, error -> if (lifecycle.isActive) fail(activity, error) })
         return HostSurface(activity, kind, resources, route, scope, lyrics,
             onFailure = { if (lifecycle.isActive) fail(activity, it) },
-            verifySelection = { key -> verifySelection(activity, key) }, slim = slim)
+            verifySelection = { key -> verifySelection(activity, key) }, slim = slim,
+            floatingDockAvailable = floatingDockAvailable)
     }
 
     // Page actions aren't MediaController commands, but must honor the same token and
@@ -211,7 +221,8 @@ internal class HostRuntime(
         // Never include exception messages, URIs, or host metadata in diagnostics.
         val where = e.stackTrace.take(5).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
         Log.w(TAG, "Using native UI: ${e.javaClass.simpleName} at $where")
-        onActivityPaused(activity)
+        // A player/settings surface failure must not disable MainActivity's dock until a restart.
+        if (front?.activity === activity || pending?.activity === activity) stop()
     }
 
     private fun stop() {

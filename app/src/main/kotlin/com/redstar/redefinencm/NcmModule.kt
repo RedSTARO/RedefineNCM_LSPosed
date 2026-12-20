@@ -9,6 +9,7 @@ import android.media.session.MediaSession
 import android.os.Build
 import android.os.Process
 import android.util.Log
+import android.view.MotionEvent
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -282,6 +283,10 @@ class NcmModule : XposedModule() {
                     val resources = app.packageManager.getResourcesForApplication(moduleApplicationInfo)
                     check(resources.getResourcePackageName(R.string.module_description) == BuildConfig.APPLICATION_ID)
                     val runtime = HostRuntime(app, resources, local, slimStore)
+                    if (info.longVersionCode == SUPPORTED_BUILD) optional("Floating dock") {
+                        observeDockTaps(app.classLoader, runtime)
+                        runtime.floatingDockAvailable = true
+                    }
                     optional("Player artwork") {
                         // The native disc receives its final image asynchronously. Its isolated
                         // drawable invalidation need not cause a layout or a metadata callback.
@@ -334,6 +339,24 @@ class NcmModule : XposedModule() {
             optional("Activity resume") {
                 (chain.getArg(0) as? Activity)?.let(runtime::onInstrumentedResume)
             }
+            result
+        }
+    }
+
+    private fun observeDockTaps(loader: ClassLoader, runtime: HostRuntime) {
+        val main = loader.loadClass(MAIN_ACTIVITY).asSubclass(Activity::class.java)
+        val method = main.getDeclaredMethod("dispatchTouchEvent", MotionEvent::class.java)
+        require(method.returnType == Boolean::class.javaPrimitiveType)
+        hook(method).intercept { chain ->
+            val event = chain.getArg(0) as? MotionEvent ?: return@intercept chain.proceed()
+            val action = event.actionMasked
+            val activity = chain.thisObject as? Activity
+            val dock = activity?.let(runtime::dockForTouch)
+            if (dock == null) return@intercept chain.proceed()
+            dock.beforeTouch(event)
+            // Never replace, dispatch again, or consume any part of the host's gesture.
+            val result = chain.proceed()
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) dock.afterTouch()
             result
         }
     }
