@@ -26,8 +26,8 @@ class DockOutlineDisplayTest {
         val handler = Handler(context.mainLooper)
         val manager = checkNotNull(context.getSystemService(DisplayManager::class.java))
         val page = Color.rgb(22, 44, 66)
-        val miniColor = Color.rgb(214, 71, 90)
-        val navColor = Color.rgb(44, 135, 212)
+        val miniColor = Color.rgb(32, 32, 32)
+        val navColor = Color.rgb(248, 248, 248)
         val x = 40
         val miniY = 24
         val shadow = 20
@@ -65,8 +65,8 @@ class DockOutlineDisplayTest {
                         place(miniY, miniHeight)
                     }
                     val lower = View(dialog.context).apply { setBackgroundColor(navColor); place(navY, navHeight) }
-                    mini = DockOutline(upper).apply { clip(width, shadow, miniHeight + navHeight, 24f) }
-                    nav = DockOutline(lower).apply { clip(width, shadow - miniHeight, navHeight, 24f) }
+                    mini = DockOutline(upper).apply { clip(width, shadow, miniHeight + navHeight, 24f, drawRim = true) }
+                    nav = DockOutline(lower).apply { clip(width, shadow - miniHeight, navHeight, 24f, drawRim = true) }
                     dialog.setContentView(root)
                     dialog.show()
                     window.setLayout(320, 240)
@@ -105,17 +105,25 @@ class DockOutlineDisplayTest {
 
                 val top = miniY + shadow
                 val bottom = navY + navHeight - 1
+                val middle = x + width / 2
                 readPixels { pixels, l, t ->
                     fun pixel(px: Int, py: Int) = pixels.getPixel(l + px, t + py)
-                    val filledMini = pixel(x + width / 2, top + 2)
-                    val filledNav = pixel(x + width / 2, bottom - 2)
+                    val filledMini = pixel(middle, top + 3)
+                    val filledNav = pixel(middle, bottom - 3)
                     val behind = pixel(x - 3, top + 2)
                     assertTrue(filledMini != filledNav && filledMini != behind && filledNav != behind)
-                    for (edge in listOf(x + 1, x + width - 2)) {
+                    assertTrue(Color.red(pixel(middle, top + 1)) > Color.red(filledMini) + 55)
+                    assertTrue(Color.red(pixel(middle, bottom)) < Color.red(filledNav) - 75)
+                    assertEquals(filledMini, pixel(middle, navY - 1))
+                    assertEquals(filledNav, pixel(middle, navY))
+                    for (edge in listOf(x, x + width - 1)) {
+                        val inward = if (edge == x) 1 else -1
                         assertEquals(behind, pixel(edge, top + 1))
                         assertEquals(behind, pixel(edge, bottom - 1))
-                        assertEquals(filledMini, pixel(edge, navY - 1))
-                        assertEquals(filledNav, pixel(edge, navY + 1))
+                        assertEquals(pixel(middle, top + 1), pixel(edge + inward, navY - 1))
+                        assertEquals(pixel(middle, bottom), pixel(edge, navY))
+                        assertEquals(filledMini, pixel(edge + 3 * inward, navY - 1))
+                        assertEquals(filledNav, pixel(edge + 3 * inward, navY))
                     }
                 }
                 instrumentation.runOnMainSync { mini.restore(); nav.restore() }
@@ -127,8 +135,8 @@ class DockOutlineDisplayTest {
                 }
                 checkNotNull(resetFrame.poll(3, TimeUnit.SECONDS))
                 readPixels { pixels, l, t ->
-                    assertEquals(pixels.getPixel(l + x + width / 2, t + top + 1), pixels.getPixel(l + x + 1, t + top + 1))
-                    assertEquals(pixels.getPixel(l + x + width / 2, t + bottom - 1), pixels.getPixel(l + x + 1, t + bottom - 1))
+                    assertEquals(pixels.getPixel(l + middle, t + top + 3), pixels.getPixel(l + x + 1, t + top + 1))
+                    assertEquals(pixels.getPixel(l + middle, t + bottom - 3), pixels.getPixel(l + x, t + bottom))
                 }
             } finally {
                 instrumentation.runOnMainSync { panel?.dismiss() }

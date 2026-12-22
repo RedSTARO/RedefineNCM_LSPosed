@@ -33,7 +33,7 @@ private const val DIVIDER = 0x7f09062b
 private const val PAGE_OVERLAY = 0x7f091fd5
 private val MAIN_OVERLAYS = intArrayOf(0x7f091fda, 0x7f090011, 0x7f091718, 0x7f091e07, 0x7f091ff7, 0x7f092a23)
 
-/** This only owns geometry in MainActivity. Native views, draws, and event dispatch are not replaced. */
+/** Adjust the native dock's geometry and outer edge without replacing its controls or dispatch. */
 internal class FloatingDock(activity: Activity) : AutoCloseable {
     private val decor = activity.window.decorView
     private val prefs = Options.preferences(activity)
@@ -405,13 +405,16 @@ private class NativeDock(
         val top = if (row != null) stack.top + mini.top + row.top else nav.top
         val bottom = nav.bottom
         val radius = minOf(nav.dp(24).toFloat(), (bottom - top) / 2f, width / 2f)
+        // Draw one continuous rim or none: a native skin may own either row's foreground.
+        val rim = navPart.outline.canDrawRim && (row == null || miniPart.outline.canDrawRim)
         for (part in parts) {
             if (part === miniPart && row == null) {
                 // The inset mini style already owns its shape and shadows.
                 part.outline.restore()
             } else if (part.view.width == width && part.view.visibility == View.VISIBLE) {
                 val y = part.view.top + (part.offset?.top ?: 0)
-                part.outline.clip(width, top - y, bottom - y, radius)
+                part.outline.clip(width, top - y, bottom - y, radius,
+                    drawRim = rim && (part === navPart || part === miniPart))
             } else {
                 part.outline.restore()
             }

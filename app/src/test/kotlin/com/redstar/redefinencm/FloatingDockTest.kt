@@ -4,10 +4,14 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.view.Gravity
 import android.view.InputDevice
@@ -19,6 +23,7 @@ import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import androidx.core.graphics.ColorUtils
 import androidx.viewpager2.widget.ViewPager2
 import com.facebook.react.views.scroll.ReactScrollView
 import com.facebook.react.views.view.ReactViewGroup
@@ -145,9 +150,91 @@ class FloatingDockTest {
         h.dock.resume()
         h.enable(true)
         assertSame(ViewOutlineProvider.BOUNDS, h.nav.outlineProvider)
+        assertNull(h.nav.foreground)
+        assertNull(h.mini.foreground)
         h.enable(false)
         assertSame(ViewOutlineProvider.BOUNDS, h.nav.outlineProvider)
         assertTrue(h.nav.clipToOutline)
+    }
+
+    @Test fun floatingEdgePreservesSkinAndOnlyUsesTheTwoVisibleRows() = withHost { h ->
+        val skin = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.WHITE, Color.GRAY))
+        h.background.background = skin
+        h.nav.background = null
+        h.divider.visibility = View.GONE
+        h.dock.resume()
+        assertNull(h.nav.foreground)
+        h.enable(true)
+        val navRim = requireNotNull(h.nav.foreground)
+        val miniRim = requireNotNull(h.mini.foreground)
+        h.dock.pause()
+        h.dock.resume()
+        h.arrange()
+        assertSame(navRim, h.nav.foreground)
+        assertSame(miniRim, h.mini.foreground)
+        assertSame(skin, h.background.background)
+        assertNull(h.nav.background)
+        assertNull(h.background.foreground)
+        assertNull(h.divider.foreground)
+        assertEquals(View.GONE, h.divider.visibility)
+        h.mini.visibility = View.GONE
+        h.arrange()
+        assertSame(navRim, h.nav.foreground)
+        assertNull(h.mini.foreground)
+        h.enable(false)
+        assertNull(h.nav.foreground)
+        assertSame(skin, h.background.background)
+    }
+
+    @Test fun eitherNativeForegroundOwnsTheWholeRimAndSurvivesRestore() = withHost { h ->
+        val skin = ColorDrawable(Color.TRANSPARENT)
+        h.mini.foreground = skin
+        h.dock.resume()
+        h.enable(true)
+        assertSame(skin, h.mini.foreground)
+        assertNull(h.nav.foreground)
+        h.mini.foreground = null
+        h.arrange()
+        assertNotNull(h.nav.foreground)
+        assertNotNull(h.mini.foreground)
+        h.nav.foreground = skin
+        h.arrange()
+        assertNull(h.mini.foreground)
+        assertSame(skin, h.nav.foreground)
+        h.dock.close()
+        assertSame(skin, h.nav.foreground)
+    }
+
+    @Test fun strokesAlignAcrossTheSeamAndContrastOnBothLightAndDarkSkins() = withHost { h ->
+        h.useInlineMiniShadow()
+        h.dock.resume()
+        h.enable(true)
+        // Capture the actual drawing commands even in Robolectric's non-rasterizing ARM mode.
+        fun strokes(view: View, y: Int): List<Pair<RectF, Int>> {
+            val result = mutableListOf<Pair<RectF, Int>>()
+            requireNotNull(view.foreground).draw(object : Canvas() {
+                override fun drawRoundRect(left: Float, top: Float, right: Float, bottom: Float,
+                    rx: Float, ry: Float, paint: Paint) {
+                    assertEquals(Paint.Style.STROKE, paint.style)
+                    assertEquals(1f, paint.strokeWidth, 0f)
+                    assertEquals(24f - left, rx, 0f)
+                    assertEquals(rx, ry, 0f)
+                    result += RectF(left, top + y, right, bottom + y) to paint.color
+                }
+            })
+            return result
+        }
+        val lines = strokes(h.nav, h.mini.height)
+        assertEquals(strokes(h.mini, 0), lines)
+        assertEquals(listOf(RectF(0.5f, 20.5f, h.nav.width - 0.5f, 122.5f),
+            RectF(1.5f, 21.5f, h.nav.width - 1.5f, 121.5f)), lines.map { it.first })
+        for (base in listOf(Color.BLACK, Color.rgb(32, 32, 32), Color.GRAY, Color.WHITE)) {
+            val (dark, light) = lines.map { ColorUtils.compositeColors(it.second, base) }
+            assertTrue(ColorUtils.calculateContrast(light, dark) >= 3.0)
+        }
+        h.mini.visibility = View.GONE
+        h.arrange()
+        assertEquals(0.5f, strokes(h.nav, 0).first().first.top, 0f)
     }
 
     @Test fun landscapeUsesTheSpaceBesideTheDockWithoutBuryingTheLastItem() = withHost { h ->
@@ -414,11 +501,15 @@ class FloatingDockTest {
         h.hintFrame.addView(View(h.activity), 44, 24)
         h.arrange()
         assertEquals(800, h.nav.width)
+        assertNull(h.nav.foreground)
+        assertNull(h.mini.foreground)
         assertEquals(0f, h.nav.translationX, 0f)
         assertFalse(h.dock.tracksTaps)
         h.hintFrame.removeAllViews()
         h.arrange()
         assertTrue(h.nav.width < 800)
+        assertNotNull(h.nav.foreground)
+        assertNotNull(h.mini.foreground)
         assertTrue(h.dock.tracksTaps)
         assertEquals(left, h.nav.translationX, 0f)
     }
