@@ -5,7 +5,7 @@
  * RedefineNCM AMLL host.
  *
  * Modified for RedefineNCM KMP on 2026-07-27.
- * From RedefineNCM_KMP@8c2cc52, adapted for NPatch on 2026-12-15.
+ * From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.leejlredstar.redefinencm.kmp.ui.amll

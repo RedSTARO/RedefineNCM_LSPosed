@@ -2,7 +2,7 @@
  * Copyright (c) 2026 RedefineNCM KMP contributors.
  * SPDX-License-Identifier: AGPL-3.0-only
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt
- * Modified 2026-12-15 for NPatch: use host media, artwork and callbacks instead of KMP services.
+ * Modified 2026-12-15 for LSPosed: use host media, artwork and callbacks instead of KMP services.
  * Modified 2026-12-16: bind native track actions and move settings to the header.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen

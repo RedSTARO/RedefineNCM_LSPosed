@@ -1,7 +1,7 @@
 /*
  * Adapted from RedSTARO/RedefineNCM_KMP (LyricResolver.kt, PlaybackLyrics.kt).
  * Uses RedSTARO/AMLL_Jetpack_Compose's original parsers, optimizer and groups.
- * Modified for the NPatch host, 2026-12-14.
+ * Modified for the LSPosed host, 2026-12-14.
  * Copyright (c) 2026 AMLL contributors and RedefineNCM KMP contributors.
  * SPDX-License-Identifier: AGPL-3.0-only
  */

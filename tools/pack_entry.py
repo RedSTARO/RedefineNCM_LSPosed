@@ -1,6 +1,6 @@
-"""Build the validated NPatch build-876 entry-hook APK.
+"""Build the validated LSPosed build-876 entry-hook APK.
 
-NPatch build 876 is the development artifact from 7723mod/NPatch commit 624973e. It is not a
+LSPosed build 876 is the development artifact from 7723mod/LSPosed commit 624973e. It is not a
 public Release asset yet, so the JAR must be supplied locally. Build tools and JDK 21 are
 required; the module and final APK are signed with the supplied keystore.
 """
@@ -21,7 +21,7 @@ from zipfile import ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.local/integration'
-NPATCH_SHA = '3131020aa5c78485bf6a6671d2d20d938a82a67b77830583b5a1c0277a46df32'
+LPOSED_SHA = '3131020aa5c78485bf6a6671d2d20d938a82a67b77830583b5a1c0277a46df32'
 HOST = 'com.netease.cloudmusic'
 VERSION = '9.6.43'
 CODE = '9006043'
@@ -112,8 +112,8 @@ class Builder:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--npatch-jar', type=Path, default=WORK / 'jar-v1.1.0-876-release.jar', required=False,
-                        help='NPatch build-876 JAR (SHA-256 ' + NPATCH_SHA + ')')
+    parser.add_argument('--lsposed-jar', type=Path, default=WORK / 'jar-v1.1.0-876-release.jar', required=False,
+                        help='LSPosed build-876 JAR (SHA-256 ' + LPOSED_SHA + ')')
     parser.add_argument('--host', type=Path, default=WORK / 'official.apk')
     parser.add_argument('--module', type=Path, default=WORK / 'RedefineNCM-0.2.0-module-release.apk')
     parser.add_argument('--output', type=Path, required=True)
@@ -128,11 +128,11 @@ def main():
 
     password = os.environ.get('RNCM_STORE_PASS')
     require(password, 'Set RNCM_STORE_PASS for the signing keystore')
-    npatch = args.npatch_jar.resolve()
+    lsposed = args.lsposed_jar.resolve()
     host = args.host.resolve()
     module = args.module.resolve()
     output = args.output.resolve()
-    require(npatch.is_file() and sha(npatch) == NPATCH_SHA, f'Expected NPatch build-876 JAR: {npatch}')
+    require(lsposed.is_file() and sha(lsposed) == LPOSED_SHA, f'Expected LSPosed build-876 JAR: {lsposed}')
     require(host.is_file() and sha(host) == OFFICIAL_SHA, f'Expected official 9.6.43 host APK: {host}')
     require(module.is_file(), f'Missing module APK: {module}')
     require(args.keystore.resolve().is_file(), f'Missing signing keystore: {args.keystore}')
@@ -155,15 +155,15 @@ def main():
 
         stage = tmp / 'stage'
         stage.mkdir()
-        builder.run(*builder.java, '-jar', npatch, '--hidelibs', '--sigbypasslv', '4',
+        builder.run(*builder.java, '-jar', lsposed, '--hidelibs', '--sigbypasslv', '4',
                      '--embed', module, '--newpackage', target, '--name', 'RedefineNCM',
-                     '--npatch-keystore', '--output', stage, host)
+                     '--lsposed-keystore', '--output', stage, host)
         staged = list(stage.glob('*.apk'))
-        require(len(staged) == 1, 'Expected one NPatch stage APK')
+        require(len(staged) == 1, 'Expected one LSPosed stage APK')
 
         classes = tmp / 'tools'
         classes.mkdir()
-        deps = [classes, npatch]
+        deps = [classes, lsposed]
         sources = [ROOT / 'tools/CoexistEntry.java']
         if args.hard_slim:
             for name, digest in [('dexlib2-2.5.2.jar', '5a5c8982d8bd7d6e3bb1a0713049e3c78b719ec32b20f6b619885cec30a0dd61'),
@@ -192,22 +192,22 @@ def main():
         require(builder.signers(final) == module_signers, 'Output signer differs from module signer')
         with ZipFile(final) as z:
             names = set(z.namelist())
-            require('assets/npatch/config.json' in names and 'assets/npatch/loader.bin' in names,
-                    'Missing NPatch entry-hook assets')
+            require('assets/lsposed/config.json' in names and 'assets/lsposed/loader.bin' in names,
+                    'Missing LSPosed entry-hook assets')
             require({n for n in names if re.fullmatch(r'classes\d*\.dex', n)} == {'classes.dex', 'classes2.dex'},
-                    'Expected only NPatch entry-hook outer DEX files')
-            config = json.loads(z.read('assets/npatch/config.json'))
+                    'Expected only LSPosed entry-hook outer DEX files')
+            config = json.loads(z.read('assets/lsposed/config.json'))
             require(config.get('newPackage') == target and config.get('sigBypassLevel') == 4,
-                     'Wrong NPatch package or signature bypass level')
+                     'Wrong LSPosed package or signature bypass level')
             require(config.get('hideLibs') is True and config.get('debuggable') is False,
-                    'Expected hideLibs and a non-debuggable NPatch configuration')
+                    'Expected hideLibs and a non-debuggable LSPosed configuration')
             require(config.get('appComponentFactory') == 'androidx.core.app.CoreComponentFactory',
                     'Expected the original host appComponentFactory')
             require(config.get('originalSignature') and config.get('useManager') is False,
-                    'Unexpected NPatch signature or manager configuration')
-            embedded = z.read('assets/npatch/modules/' + MODULE + '.apk')
+                    'Unexpected LSPosed signature or manager configuration')
+            embedded = z.read('assets/lsposed/modules/' + MODULE + '.apk')
             require(hashlib.sha256(embedded).hexdigest() == sha(module), 'Embedded module changed')
-            check_origin(final, z.getinfo('assets/npatch/origin.apk'), host)
+            check_origin(final, z.getinfo('assets/lsposed/origin.apk'), host)
         tree = builder.run(builder.bt / ('aapt2' + EXE), 'dump', 'xmltree', final,
                            '--file', 'AndroidManifest.xml').decode('utf-8', 'replace')
         require(re.search(r'appComponentFactory[^\n]*"androidx\.core\.app\.CoreComponentFactory"', tree),
@@ -215,7 +215,7 @@ def main():
         builder.run(builder.bt / ('zipalign' + EXE), '-c', '4', final)
 
         shutil.copy2(final, output)
-        print('PASS: NPatch build-876 entry-hook APK written to', output)
+        print('PASS: LSPosed build-876 entry-hook APK written to', output)
         print('sha256', sha(output), flush=True)
         print('signer', next(iter(module_signers)), flush=True)
 

@@ -1,4 +1,4 @@
-// Build-time only. Repackage NPatch 857's default-package helpers, never the client.
+// Build-time only. Repackage LSPosed 857's default-package helpers, never the client.
 import java.io.BufferedInputStream;
 import java.util.zip.ZipFile;
 import org.jf.dexlib2.Opcodes;
@@ -23,7 +23,7 @@ public final class RelocateBootstrap {
             }
         });
         try (var cli = new ZipFile(args[0]);
-             var input = new BufferedInputStream(cli.getInputStream(cli.getEntry("assets/npatch/metaloader.dex")))) {
+             var input = new BufferedInputStream(cli.getInputStream(cli.getEntry("assets/lsposed/metaloader.dex")))) {
             var dex = DexBackedDexFile.fromInputStream(Opcodes.forApi(28), input);
             DexPool.writeTo(args[1], rewriter.getDexFileRewriter().rewrite(dex));
         }

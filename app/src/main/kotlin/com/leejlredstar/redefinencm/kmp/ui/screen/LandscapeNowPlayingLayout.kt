@@ -2,7 +2,7 @@
  * Copyright (c) 2026 RedefineNCM KMP contributors.
  * SPDX-License-Identifier: AGPL-3.0-only
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/LandscapeNowPlayingLayout.kt
- * Modified 2026-12-15 for NPatch: source notice only; layout calculations unchanged.
+ * Modified 2026-12-15 for LSPosed: source notice only; layout calculations unchanged.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 

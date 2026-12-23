@@ -1,4 +1,4 @@
-"""Local, offline-by-default NPatch integration. See docs/INTEGRATE.md (Python 3.11+)."""
+"""Local, offline-by-default LSPosed integration. See docs/INTEGRATE.md (Python 3.11+)."""
 
 import argparse
 from collections import Counter
@@ -21,8 +21,8 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.local/integration'
-CLI = WORK / 'npatch.jar'
-CLI_URL = 'https://github.com/7723mod/NPatch/releases/download/v1.1.0/jar-v1.1.0-857-release.jar'
+CLI = WORK / 'lsposed.jar'
+CLI_URL = 'https://github.com/7723mod/LSPosed/releases/download/v1.1.0/jar-v1.1.0-857-release.jar'
 CLI_SHA = '903f5899f710fe920d2a48035f91d0b2a1f86eee86fcff53618ea9f9bd0b6a3d'
 BOOTSTRAP_SHA = 'bea4a09ea1b799b8c738a942d3dabdeac4f5ed25d61449d1fc89ecb441985d75'
 BUILD_JARS = {
@@ -44,7 +44,7 @@ TARGET = MODULE + '.music'
 RELEASE = '0.2.0'
 RELEASE_CERT = '2e68e3f035a8c0e9b39bd61bba1620ee486760adc983cb05ed4d3908fb688cc2'
 DEFAULT_MODULE = WORK / f'RedefineNCM-{RELEASE}-module-release.apk'
-ASSETS = 'assets/npatch/'
+ASSETS = 'assets/lsposed/'
 EXE = '.exe' if os.name == 'nt' else ''
 
 
@@ -138,7 +138,7 @@ class Tools:
                     permissions=sorted(line for line in badging.splitlines() if line.startswith('uses-permission')))
 
     def bootstrap(self):
-        # With --injectdex the host wins class lookup for NPatch's R8 names a..i.
+        # With --injectdex the host wins class lookup for LSPosed's R8 names a..i.
         # Run the relocator in a separate JVM, without the signing password.
         deps = [WORK / Path(path).name for path in BUILD_JARS]
         for dep, digest in zip(deps, BUILD_JARS.values()):
@@ -159,9 +159,9 @@ class Tools:
         out = self.tmp / 'output'
         out.mkdir()
         self.run(*self.java, '-jar', CLI, '--sigbypasslv', '0', '--injectdex', '--embed', module,
-                 '--newpackage', TARGET, '--name', 'RedefineNCM', '--npatch-keystore', '--output', out, host)
+                 '--newpackage', TARGET, '--name', 'RedefineNCM', '--lsposed-keystore', '--output', out, host)
         apks = list(out.glob('*.apk'))
-        require(len(apks) == 1, 'Expected one NPatch output APK. No output was published.')
+        require(len(apks) == 1, 'Expected one LSPosed output APK. No output was published.')
         self.run(self.javac, '-proc:none', '-encoding', 'UTF-8', '-cp', CLI, '-d', self.tmp,
                  ROOT / 'tools/Coexist.java')
         final = self.tmp / 'signed.apk'
@@ -220,7 +220,7 @@ def check_coexistence(before, after):
     app, = elements(after, 'manifest', 'application')
     source, = elements(before, 'manifest', 'application')
     require(app == {**source, 'label': 'RedefineNCM',
-                    'appComponentFactory': 'top.nkbe.npatch.metaloader.LSPAppComponentFactoryStub'},
+                    'appComponentFactory': 'top.nkbe.lsposed.metaloader.LSPAppComponentFactoryStub'},
             'Unexpected application attributes')
     print(f'Isolated {len(new)} unique provider authorities and {len(perms)} custom permissions')
 
@@ -259,15 +259,15 @@ def check_loader_classes(module, bootstrap):
         loader = bootstrap | set(dex_classes(cli.read(ASSETS + 'loader.bin')))
         defined = {c for n in apk.namelist() if re.fullmatch(r'classes\d*\.dex', n)
                    for c in dex_classes(apk.read(n))}
-        require(b'Lio/github/libxposed/api/XposedModule;' in loader, 'Missing NPatch module API')
+        require(b'Lio/github/libxposed/api/XposedModule;' in loader, 'Missing LSPosed module API')
         require(b'Lcom/redstar/redefinencm/NcmModule;' in defined, 'Missing module entry')
         conflicts = loader & defined
-        require(not conflicts, f'Module/NPatch class collision: {sorted(conflicts)[:8]}')
-        print(f'NPatch: {len(loader)} classes, module: {len(defined)} classes, no collisions')
+        require(not conflicts, f'Module/LSPosed class collision: {sorted(conflicts)[:8]}')
+        print(f'LSPosed: {len(loader)} classes, module: {len(defined)} classes, no collisions')
 
 
 def check_origin(apk, entry, host):
-    # NPatch deliberately links other ZIP records inside this uncompressed entry. zipfile.open
+    # LSPosed deliberately links other ZIP records inside this uncompressed entry. zipfile.open
     # rejects such overlap. Compare exactly the bounded, stored bytes without extracting a ZIP.
     require(entry.compress_type == ZIP_STORED and entry.file_size == entry.compress_size == host.stat().st_size,
             'Unexpected nested APK size or compression')
@@ -283,7 +283,7 @@ def check_origin(apk, entry, host):
 
 
 def check_host_dex(outer, host):
-    # NPatch 857 at level 0 loads classes from base.apk, not the nested original.
+    # LSPosed 857 at level 0 loads classes from base.apk, not the nested original.
     def names(z):
         return Counter(n for n in z.namelist() if re.fullmatch(r'classes\d*\.dex', n))
 
@@ -305,7 +305,7 @@ def check_host_dex(outer, host):
 def check_contents(apk, host, module_sha):
     with ZipFile(apk) as z, ZipFile(CLI) as cli:
         names = [n for n in z.namelist() if n.startswith(ASSETS) or n == 'classes.dex']
-        require(len(names) == len(set(names)), 'Duplicate NPatch entries')
+        require(len(names) == len(set(names)), 'Duplicate LSPosed entries')
         name = ASSETS + 'modules/' + MODULE + '.apk'
         require([n for n in names if n.startswith(ASSETS + 'modules/') and not n.endswith('/')] == [name],
                 'Expected only the RedefineNCM module')
@@ -314,20 +314,20 @@ def check_contents(apk, host, module_sha):
         check_origin(apk, z.getinfo(ASSETS + 'origin.apk'), host)
         with ZipFile(host) as source:
             bootstrap = check_host_dex(z, source)
-        for filename in ['loader.bin', 'libnpatch.so']:
+        for filename in ['loader.bin', 'liblsposed.so']:
             path = ASSETS + filename
             require(z.read(path) == cli.read(path),
-                    'Unexpected NPatch resource: ' + path)
+                    'Unexpected LSPosed resource: ' + path)
         config = json.loads(z.read(ASSETS + 'config.json'))
         require(config.get('appComponentFactory') == 'androidx.core.app.CoreComponentFactory',
                 'Unexpected original host component factory')
         require(config['newPackage'] == TARGET and config['lspConfig']['sigBypassLevel'] == 0,
-                'Wrong NPatch package or signature mode')
+                'Wrong LSPosed package or signature mode')
         require(config.get('sigBypassLevel') == 0 and not config.get('originalSignature'),
                 'Required signature mode: 0')
         for flag in ('useManager', 'debuggable', 'overrideVersionCode', 'overrideTargetSdk', 'injectProvider',
                      'useMicroG', 'hideLibs', 'usesCleartextTraffic'):
-            require(config.get(flag) is False, 'Unexpected NPatch configuration: ' + flag)
+            require(config.get(flag) is False, 'Unexpected LSPosed configuration: ' + flag)
         return bootstrap
 
 
@@ -343,7 +343,7 @@ def integrate(args, tmp):
     if args.action == 'fetch' and not CLI.exists():
         jar = tmp / CLI.name
         download(CLI_URL, jar, args.direct)
-        require(sha(jar) == CLI_SHA, 'Unexpected NPatch download digest')
+        require(sha(jar) == CLI_SHA, 'Unexpected LSPosed download digest')
         jar.rename(CLI)
     require(CLI.is_file() and sha(CLI) == CLI_SHA, f'Missing or untrusted CLI: {CLI}')
     if args.action == 'fetch':
@@ -357,7 +357,7 @@ def integrate(args, tmp):
             require(sha(dest) == digest, f'Unexpected build dependency: {dest.name}')
     help_text = tools.run(*tools.java, '-jar', CLI, '--help')
     require(all(flag in help_text for flag in (b'--embed', b'--injectdex', b'--sigbypasslv', b'--newpackage', b'--name')), 'Wrong CLI')
-    print('NPatch v1.1.0 (857) SHA-256:', CLI_SHA)
+    print('LSPosed v1.1.0 (857) SHA-256:', CLI_SHA)
     if args.action == 'fetch' and not host.exists():
         incoming = tmp / host.name
         url = NOS_URL if args.nos else OFFICIAL_URL

@@ -1,6 +1,6 @@
 -dontwarn io.github.libxposed.annotation.**
 -dontwarn androidx.annotation.**
-# The NPatch parent loader defines a, b, ... in the root package. Keep all our
+# The LSPosed parent loader defines a, b, ... in the root package. Keep all our
 # shortened names in a separate namespace even when R8 chooses a single dex.
 -repackageclasses 'com.redstar.redefinencm.internal'
 # Coroutines locates these across a module class loader, not a normal app loader.

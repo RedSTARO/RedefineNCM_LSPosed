@@ -1,4 +1,4 @@
-// RedefineNCM_KMP@8c2cc52 (ui/component/ExpressiveArtwork.kt) — NPatch Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// RedefineNCM_KMP@8c2cc52 (ui/component/ExpressiveArtwork.kt) — LSPosed Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 package com.leejlredstar.redefinencm.kmp.ui.component
 
 import android.graphics.Bitmap

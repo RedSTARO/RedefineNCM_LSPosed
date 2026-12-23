@@ -1,8 +1,8 @@
-# RedefineNCM_NPatch
+# RedefineNCM_LSPosed
 
-**0.2.0 · 网易云音乐 Android 播放界面模块**。面向 [网易官网](https://music.163.com/st/download) 2026-12-14 提供的 **9.6.43（9006043）**，通过 NPatch Integrated / libxposed API 102 加载。首页导航和播放条使用网易云原版，只在打开播放 Activity 后切换到 KMP 播放页与歌词。音频、队列、通知、锁屏、蓝牙和账号仍由网易云音乐管理。
+**0.2.0 · 网易云音乐 Android 播放界面模块**。面向 [网易官网](https://music.163.com/st/download) 2026-12-14 提供的 **9.6.43（9006043）**，通过 LSPosed 实时 hook（libxposed API 102）加载。首页导航和播放条使用网易云原版，只在打开播放 Activity 后切换到 KMP 播放页与歌词。音频、队列、通知、锁屏、蓝牙和账号仍由网易云音乐管理。
 
-[v0.2.0 集成版（旧构建）](https://github.com/RedSTARO/RedefineNCM_NPatch/releases/tag/v0.2.0) · **Android 9+，ARM64**。桌面名称为 **RedefineNCM**，安装 ID 为 `com.redstar.redefinencm.music`。这是非官方重签版本，按独立安装设计，不覆盖原版，也不继承原版的账号或数据。无需另装模块或 NPatch 管理器。**旧发布包启动闪退，尚未重新发布。开发构建在不同 Android 17 ARM64 设备上的启动结果不一致**，见[设备记录](docs/M0.md)与[本机集成](docs/INTEGRATE.md)。
+[v0.2.0 集成版（旧构建）](https://github.com/RedSTARO/RedefineNCM_LSPosed/releases/tag/v0.2.0) · **Android 9+，ARM64**。桌面名称为 **RedefineNCM**，安装 ID 为 `com.redstar.redefinencm.music`。这是非官方重签版本，按独立安装设计，不覆盖原版，也不继承原版的账号或数据。现选用 LSPosed 实时 hook 方案：不再整合进宿主包，宿主保持原版安装，在 LSPosed 管理器中启用本模块。**旧发布包启动闪退，尚未重新发布。开发构建在不同 Android 17 ARM64 设备上的启动结果不一致**，见[设备记录](docs/M0.md)与[本机集成](docs/INTEGRATE.md)。
 
 Gradle 构建的是内嵌模块 `com.redstar.redefinencm`，没有桌面启动器、独立播放器或内置曲目。集成工具另行生成上述安装包。
 
@@ -74,7 +74,7 @@ Linux/macOS 使用 `sh gradlew` 并相应设置 `PATH`。Release 启用 R8 和�
 
 可选真机回归：在专用测试设备上运行 `sh gradlew :app:connectedDebugAndroidTest`。此任务会安装调试模块和测试 APK，并可能在结束时卸载它们，勿在需要保留同包名安装的设备上直接执行。测试使用不激活的系统媒体会话与内嵌歌词，在私有显示上验证播放页、歌词控制岛、横屏双栏、四键回调和点行跳转，不镜像手机屏幕、不改变旋转设置、不请求音频焦点，不需要安装集成版。集成版另在真实首页运行 `python3 tools/check_dock.py -s <序列号> --native --require-mini` 检查原生导航与播放条。
 
-按[官网原包校验与集成说明](docs/INTEGRATE.md)准备 JDK 21、NPatch build 876 开发版 JAR 和自己的签名密钥。`python tools/pack_entry.py` 生成已验证的 entry-hook 集成包，`python tools/check_startup.py -s <序列号>` 在解锁设备上做冷启动验收。旧的 NPatch 857 `integrate.py` 流程仅保留用于复核历史发布包，不能解决真实宿主启动问题。不会执行设备安装、改动登录或付费流程。
+按[官网原包校验与集成说明](docs/INTEGRATE.md)准备 JDK 21、LSPosed build 876 开发版 JAR 和自己的签名密钥。`python tools/pack_entry.py` 生成已验证的 entry-hook 集成包，`python tools/check_startup.py -s <序列号>` 在解锁设备上做冷启动验收。旧的 LSPosed 857 `integrate.py` 流程仅保留用于复核历史发布包，不能解决真实宿主启动问题。不会执行设备安装、改动登录或付费流程。
 
 ## 许可证
 

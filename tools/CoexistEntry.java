@@ -1,4 +1,4 @@
-// Run with the NPatch build-876 JAR on the JDK 21 classpath. Build-time only.
+// Run with the LSPosed build-876 JAR on the JDK 21 classpath. Build-time only.
 import java.io.File;
 import java.io.IOException;
 import java.security.KeyStore;
@@ -19,15 +19,15 @@ import top.nkbe.nza.zip.ZipFile;
 import top.nkbe.nza.zip.ZipMaker;
 
 /**
- * Rebuilds an entry-hook NPatch archive for the selected package. The host manifest keeps its
- * original appComponentFactory name; NPatch's classes2.dex supplies the shadowing shim. The
- * supplied host (official or trimmed) is linked as assets/npatch/origin.apk.
+ * Rebuilds an entry-hook LSPosed archive for the selected package. The host manifest keeps its
+ * original appComponentFactory name; LSPosed's classes2.dex supplies the shadowing shim. The
+ * supplied host (official or trimmed) is linked as assets/lsposed/origin.apk.
  */
 public final class CoexistEntry {
     private static final String ORIGINAL = "com.netease.cloudmusic";
     private static final String TARGET = "com.redstar.redefinencm.music";
     private static final String MANIFEST = "AndroidManifest.xml";
-    private static final String ORIGIN = "assets/npatch/origin.apk";
+    private static final String ORIGIN = "assets/lsposed/origin.apk";
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final Set<String> PERMISSION_TAGS = Set.of("permission", "uses-permission", "uses-permission-sdk-23");
     private static final Set<String> GUARDS = Set.of("permission", "readPermission", "writePermission");
@@ -93,7 +93,7 @@ public final class CoexistEntry {
 
     private static void assemble(File client, File staged, File result, byte[] trimmedManifest,
                                  boolean coexist) throws IOException {
-        // Recreate NPatch's linked archive with its own writer: ordinary ZIP repacking would
+        // Recreate LSPosed's linked archive with its own writer: ordinary ZIP repacking would
         // expand or invalidate the virtual resources pointing into the byte-exact original.
         try (var source = new ZipFile(client); var patch = new ZipFile(staged); var out = new ZipMaker(result)) {
             try (var in = patch.getInputStream(patch.getEntryNonNull(MANIFEST))) {
@@ -102,21 +102,21 @@ public final class CoexistEntry {
                 out.closeEntry();
             }
             for (String name : new String[]{
-                    "assets/npatch/config.json",
-                    "assets/npatch/loader.bin",
+                    "assets/lsposed/config.json",
+                    "assets/lsposed/loader.bin",
                     "classes.dex",
                     "classes2.dex",
-                    "assets/npatch/so/arm64-v8a/libnpatch.so",
-                    "assets/npatch/so/x86_64/libnpatch.so",
-                    "assets/npatch/modules/com.redstar.redefinencm.apk"}) {
+                    "assets/lsposed/so/arm64-v8a/liblsposed.so",
+                    "assets/lsposed/so/x86_64/liblsposed.so",
+                    "assets/lsposed/modules/com.redstar.redefinencm.apk"}) {
                 var entry = patch.getEntryNonNull(name);
                 out.setMethod(entry.getMethod());
                 out.putNextEntry(name);
                 try (var in = patch.getInputStream(entry)) { out.writeFully(in); }
                 out.closeEntry();
             }
-            // Entry-hook mode keeps the original classes out of the outer archive. NPatch loads
-            // them from the host linked at assets/npatch/origin.apk.
+            // Entry-hook mode keeps the original classes out of the outer archive. LSPosed loads
+            // them from the host linked at assets/lsposed/origin.apk.
             var original = out.putNextHostEntry(ORIGIN, source);
             for (var entry : source.getEntries()) {
                 String name = entry.getName();

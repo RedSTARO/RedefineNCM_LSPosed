@@ -1,6 +1,6 @@
 /*
  * Source policy adapted from RedSTARO/RedefineNCM_KMP, LyricResolver.kt and
- * LyricSourceMode.kt. Modified for the NPatch host, 2026-12-14.
+ * LyricSourceMode.kt. Modified for the LSPosed host, 2026-12-14.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.redstar.redefinencm.lyrics

@@ -1,4 +1,4 @@
-// Android adaptation for RedefineNCM_NPatch, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
+// Android adaptation for RedefineNCM_LSPosed, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
 package com.redstar.redefinencm.amll.lyric
 
 /**

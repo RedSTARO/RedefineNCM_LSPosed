@@ -1,4 +1,4 @@
-// From RedefineNCM_KMP@8c2cc52, adapted for NPatch on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-16: route both action rows to the host's playback controls.
 package com.leejlredstar.redefinencm.kmp.ui.component
 
@@ -257,7 +257,7 @@ internal fun AutoHideMiniPlayerController(
     }
 }
 
-// Keep NPatch's user-controlled dismissal when an Android accessibility service is active.
+// Keep LSPosed's user-controlled dismissal when an Android accessibility service is active.
 @Composable
 private fun rememberAccessibilityEnabled(): Boolean {
     val manager = LocalContext.current.getSystemService(AccessibilityManager::class.java)

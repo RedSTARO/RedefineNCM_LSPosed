@@ -1,4 +1,4 @@
-# RedefineNCM_NPatch 项目约定
+# RedefineNCM_LSPosed 项目约定
 
 适用于本仓库所有代码和后续改动。
 

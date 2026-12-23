@@ -246,9 +246,9 @@ class NcmModuleTest {
         assertEquals(1, host.registrations)
     }
 
-    @Test fun originalPackageCanRegisterStartupCompatibilityInNPatch() {
+    @Test fun originalPackageCanRegisterStartupCompatibilityInLSPosed() {
         owner = HOST_CODE
-        load(framework = "NPatch")
+        load(framework = "LSPosed")
         assertHooks("newApplication", "callApplicationOnCreate", launchGuard = BuildConfig.HARD_SLIM)
     }
 

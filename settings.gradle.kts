@@ -18,5 +18,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "RedefineNCM_NPatch"
+rootProject.name = "RedefineNCM_LSPosed"
 include(":app", ":playback", ":amll")

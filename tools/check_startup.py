@@ -51,11 +51,11 @@ def main():
         paths = shell('pm', 'path', package).splitlines()
         require(len(paths) == 1 and paths[0].startswith('package:'), 'No integrated base APK installed')
         try:
-            config = json.loads(shell('unzip', '-p', paths[0].removeprefix('package:'), 'assets/npatch/config.json'))
+            config = json.loads(shell('unzip', '-p', paths[0].removeprefix('package:'), 'assets/lsposed/config.json'))
         except (SystemExit, ValueError):
             config = None
         require(isinstance(config, dict) and config.get('newPackage') == package,
-                'Installed APK is not the original-package NPatch build; no app was stopped')
+                'Installed APK is not the original-package LSPosed build; no app was stopped')
 
     intent = ['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER']
     launcher = shell('cmd', 'package', 'resolve-activity', '--brief', *intent, package)
@@ -80,9 +80,9 @@ def main():
             'Integrated window not focused. Check the lock screen and any system dialogs.')
     logs = shell('logcat', '-d', '-T', since + '.000', '--pid=' + process, '-s', 'RedefineNCM:I')
     marker = f'module={RELEASE} host={VERSION}/{CODE} '
-    require(any(marker in line and 'framework=NPatch/' in line for line in logs.splitlines()),
+    require(any(marker in line and 'framework=LSPosed/' in line for line in logs.splitlines()),
             'No successful RedefineNCM application callback for this launch')
-    print(f'PASS: {package} pid={process}, foreground after 10s, NPatch module initialized')
+    print(f'PASS: {package} pid={process}, foreground after 10s, LSPosed module initialized')
 
 
 if __name__ == '__main__':

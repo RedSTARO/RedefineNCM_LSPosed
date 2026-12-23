@@ -1,6 +1,6 @@
 /*
  * Public lyric routes and bounded reads informed by RedSTARO/RedefineNCM_KMP,
- * NcmEndpointMapper.kt and AmlldbApi.kt. Anonymous GET transport for NPatch, 2026-12-14.
+ * NcmEndpointMapper.kt and AmlldbApi.kt. Anonymous GET transport for LSPosed, 2026-12-14.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.redstar.redefinencm.lyrics

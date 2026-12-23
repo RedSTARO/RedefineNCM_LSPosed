@@ -63,7 +63,7 @@ def verify(apk):
                     'Missing Android coroutine provider: ' + provider)
             expected.add(provider.replace('.', '/'))
         require('lib/arm64-v8a/libandroidx.graphics.path.so' in archive.namelist(), 'Missing ARM64 path renderer')
-        require(not any(n.startswith(('assets/npatch/', 'assets/xposed_init')) for n in archive.namelist()),
+        require(not any(n.startswith(('assets/lsposed/', 'assets/xposed_init')) for n in archive.namelist()),
                 'An embedded host or a legacy module entry is not allowed')
         for name in archive.namelist():
             if not re.fullmatch(r"classes\d*\.dex", name):

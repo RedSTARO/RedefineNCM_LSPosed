@@ -1,4 +1,4 @@
-// RedefineNCM_KMP@8c2cc52 (ui/theme/Type.kt) — NPatch Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// RedefineNCM_KMP@8c2cc52 (ui/theme/Type.kt) — LSPosed Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 package com.leejlredstar.redefinencm.kmp.ui.theme
 
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
