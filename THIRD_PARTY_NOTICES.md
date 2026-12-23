@@ -38,7 +38,7 @@ See [original notices](https://github.com/RedSTARO/AMLL_Jetpack_Compose/blob/e83
 
 AndroidX, MaterialKolor material-color-utilities, Kotlin, kotlinx-coroutines, xmlutil, OkHttp and the compile-only
 libxposed API are dependencies under their respective licenses. Third-party
-client binaries, LSPosed releases, cover art and lyric databases are not distributed
+client binaries, NPatch releases, cover art and lyric databases are not distributed
 with this source. The license of this module grants no rights to those materials.
 
 ## Integrated Android release
@@ -48,11 +48,11 @@ The separate GitHub Release APK includes the NetEase Cloud Music Android client
 unofficial, independently signed build. The client is not licensed under the AGPL.
 
 The loader and build-time manifest/ZIP classes come from
-[LSPosed v1.1.0 (857)](https://github.com/7723mod/LSPosed/tree/5f616ca57b4a9180e406be91d4d8a5b9576ba731),
-Copyright the LSPosed contributors, [GNU GPL version 3](docs/LSPosed-LICENSE.txt).
+[NPatch v1.1.0 (857)](https://github.com/7723mod/NPatch/tree/5f616ca57b4a9180e406be91d4d8a5b9576ba731),
+Copyright the NPatch contributors, [GNU GPL version 3](docs/LSPosed-LICENSE.txt).
 The pinned [Vector core](https://github.com/Nk-Be/Vector/tree/4bfbc75c222dd9314bb925ab2b70544f5c4c7c83)
 is the `core` submodule in that tree. To obtain the matching sources, clone
-`https://github.com/7723mod/LSPosed.git` at `v1.1.0` and run `git submodule update --init --recursive`.
+`https://github.com/7723mod/NPatch.git` at `v1.1.0` and run `git submodule update --init --recursive`.
 The integration copies the loader without modifying its binaries; the additional
 manifest transformation is in [Coexist.java](tools/Coexist.java). See the
 [build and verification instructions](docs/INTEGRATE.md) for the pinned inputs.

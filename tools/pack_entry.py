@@ -1,6 +1,6 @@
 """Build the validated LSPosed build-876 entry-hook APK.
 
-LSPosed build 876 is the development artifact from 7723mod/LSPosed commit 624973e. It is not a
+LSPosed build 876 is the development artifact from 7723mod/NPatch commit 624973e. It is not a
 public Release asset yet, so the JAR must be supplied locally. Build tools and JDK 21 are
 required; the module and final APK are signed with the supplied keystore.
 """
@@ -157,7 +157,7 @@ def main():
         stage.mkdir()
         builder.run(*builder.java, '-jar', lsposed, '--hidelibs', '--sigbypasslv', '4',
                      '--embed', module, '--newpackage', target, '--name', 'RedefineNCM',
-                     '--lsposed-keystore', '--output', stage, host)
+                     '--npatch-keystore', '--output', stage, host)
         staged = list(stage.glob('*.apk'))
         require(len(staged) == 1, 'Expected one LSPosed stage APK')
 
@@ -192,11 +192,11 @@ def main():
         require(builder.signers(final) == module_signers, 'Output signer differs from module signer')
         with ZipFile(final) as z:
             names = set(z.namelist())
-            require('assets/lsposed/config.json' in names and 'assets/lsposed/loader.bin' in names,
+            require('assets/npatch/config.json' in names and 'assets/npatch/loader.bin' in names,
                     'Missing LSPosed entry-hook assets')
             require({n for n in names if re.fullmatch(r'classes\d*\.dex', n)} == {'classes.dex', 'classes2.dex'},
                     'Expected only LSPosed entry-hook outer DEX files')
-            config = json.loads(z.read('assets/lsposed/config.json'))
+            config = json.loads(z.read('assets/npatch/config.json'))
             require(config.get('newPackage') == target and config.get('sigBypassLevel') == 4,
                      'Wrong LSPosed package or signature bypass level')
             require(config.get('hideLibs') is True and config.get('debuggable') is False,
@@ -205,9 +205,9 @@ def main():
                     'Expected the original host appComponentFactory')
             require(config.get('originalSignature') and config.get('useManager') is False,
                     'Unexpected LSPosed signature or manager configuration')
-            embedded = z.read('assets/lsposed/modules/' + MODULE + '.apk')
+            embedded = z.read('assets/npatch/modules/' + MODULE + '.apk')
             require(hashlib.sha256(embedded).hexdigest() == sha(module), 'Embedded module changed')
-            check_origin(final, z.getinfo('assets/lsposed/origin.apk'), host)
+            check_origin(final, z.getinfo('assets/npatch/origin.apk'), host)
         tree = builder.run(builder.bt / ('aapt2' + EXE), 'dump', 'xmltree', final,
                            '--file', 'AndroidManifest.xml').decode('utf-8', 'replace')
         require(re.search(r'appComponentFactory[^\n]*"androidx\.core\.app\.CoreComponentFactory"', tree),

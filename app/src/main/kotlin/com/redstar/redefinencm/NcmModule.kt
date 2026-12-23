@@ -60,7 +60,7 @@ class NcmModule : XposedModule() {
                     android.widget.TextView::class.java.isAssignableFrom(loader.loadClass("$HOST_CODE.ui.PlayerPageMarqueeTextView"))
             } != true) return
         if (process == owner && (owner == HOST || owner == HOST_CODE)) optional("NIS compatibility") {
-            if (owner == HOST || frameworkName == "LSPosed") hookNewApplication(owner)
+            if (owner == HOST || frameworkName == "LSPosed" || frameworkName == "NPatch") hookNewApplication(owner)
         }
         if (BuildConfig.HARD_SLIM) optional("Stripped activities") {
             installHardWebLaunchGuard(owner) { method, interceptor ->
@@ -103,9 +103,10 @@ class NcmModule : XposedModule() {
                             val flags = if (originalId) PackageManager.GET_META_DATA else 0
                             val info = context.packageManager.getPackageInfo(owner, flags)
                             // The same ID may belong to an unmodified installation. Only use its
-                            // startup compatibility path when the installed manifest is patched.
+                            // startup compatibility path when the installed manifest is patched;
+                            // the loader records this marker under the "npatch" key.
                             if (info.longVersionCode == SUPPORTED_BUILD &&
-                                (!originalId || !info.applicationInfo?.metaData?.getString("lsposed").isNullOrBlank())) {
+                                (!originalId || !info.applicationInfo?.metaData?.getString("npatch").isNullOrBlank())) {
                                 hookHostSecurity(loader)
                             }
                         }

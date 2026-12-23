@@ -252,6 +252,12 @@ class NcmModuleTest {
         assertHooks("newApplication", "callApplicationOnCreate", launchGuard = BuildConfig.HARD_SLIM)
     }
 
+    @Test fun originalPackageCanRegisterStartupCompatibilityUnderNPatchLoader() {
+        owner = HOST_CODE
+        load(framework = "NPatch")
+        assertHooks("newApplication", "callApplicationOnCreate", launchGuard = BuildConfig.HARD_SLIM)
+    }
+
     @Test fun originalPackageUnderAnotherFrameworkOnlyGetsUiAndMediaObservers() {
         owner = HOST_CODE
         load()

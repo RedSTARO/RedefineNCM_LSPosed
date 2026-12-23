@@ -6,7 +6,7 @@
 
 ## 已验证启动的流程（LSPosed build 876 entry-hook）
 
-准备 JDK 21、Android Build Tools 37.0.0 和 LSPosed build 876 开发版 JAR。该 JAR 是 7723mod/LSPosed commit `624973e` 的构建产物（本次取自 GitHub Actions run `48352968430`；它目前不是公开 Release 资产，需要本地保存 JAR），SHA-256 为 `3131020aa5c78485bf6a6671d2d20d938a82a67b77830583b5a1c0277a46df32`，放到 `.local/integration/jar-v1.1.0-876-release.jar`。若以后公开版本包含相同的 Seccomp 执行路径，需要同步更新脚本中的摘要。
+准备 JDK 21、Android Build Tools 37.0.0 和 LSPosed build 876 开发版 JAR。该 JAR 是 7723mod/NPatch commit `624973e` 的构建产物（本次取自 GitHub Actions run `48352968430`；它目前不是公开 Release 资产，需要本地保存 JAR），SHA-256 为 `3131020aa5c78485bf6a6671d2d20d938a82a67b77830583b5a1c0277a46df32`，放到 `.local/integration/jar-v1.1.0-876-release.jar`。若以后公开版本包含相同的 Seccomp 执行路径，需要同步更新脚本中的摘要。
 
 模块和最终 APK 使用同一把签名密钥。先在可信终端设置 `RNCM_STORE_PASS`，不要写入命令或仓库。模块须为 release 构建且非 debuggable；`pack_entry.py` 会核对宿主、LSPosed JAR、模块检查和嵌入内容，并要求最终 APK 与模块的签名证书一致。
 
@@ -26,7 +26,7 @@ python tools/check_startup.py -s <ADB序列号>
 - 在 `MyJni.load` 的拦截中于 Java 层创建真实的 `com.netease.cloudmusic.CloudMusicApplication`，写回 `MyApplication.newApp`；在 `MyJni.ra` 的拦截中调用该应用继承链上的 `attachBaseContext`，让 Tinker 正常创建并附加 `MusicApp`。
 - 拦截 `com.netease.nis.wrapper.NEDialog` 的 `exitApp`、`showRiskMessage`、`showProbation`、`showDialog` 和 `showToast`，避免网易易盾 Java 层在检测失败后自行关闭应用。
 
-真机验收应看到 `RedefineNCM` 的 `NIS compatibility hooks installed; native disabled`、`Prepared host application: com.netease.cloudmusic.CloudMusicApplication`、`Attached inner application: TinkerApplication`，以及随后 `module=0.2.0 host=9.6.43/9006043 target=33 sdk=37 process64=true framework=LSPosed/v1.0.7`。2026-12-15 已在 2608BPX34C 上通过 `python tools/check_startup.py -s <序列号>`；本次测试构建使用调试密钥签名，只用于设备验收。正式 0.2.0 发布包仍使用旧的 857 流程且未重新发布。
+真机验收应看到 `RedefineNCM` 的 `NIS compatibility hooks installed; native disabled`、`Prepared host application: com.netease.cloudmusic.CloudMusicApplication`、`Attached inner application: TinkerApplication`，以及随后 `module=0.2.0 host=9.6.43/9006043 target=33 sdk=37 process64=true framework=NPatch/v1.0.7`。2026-12-15 已在 2608BPX34C 上通过 `python tools/check_startup.py -s <序列号>`；本次测试构建使用调试密钥签名，只用于设备验收。正式 0.2.0 发布包仍使用旧的 857 流程且未重新发布。
 
 ## 选择宿主
 
@@ -44,7 +44,7 @@ python tools/check_startup.py -s <ADB序列号>
 | 网易原签证书（SDK `apksigner` 实测，和[历史证书记录](https://www.oritrans.cn/apps/posts/113.html)交叉核对） | `54254d2be09daef48dedc2b4a4f497d153e14ed9d70814fc9c360ee9240827f7` |
 | 上述网易官网渠道 APK 文件 | `4740f70fa2fa0c48641bf727fb1db530312292a8316f981132d8a185a041954b` |
 | 上述 360 渠道 APK 文件 | `f252da4ee8c24c09a35d985ca3c9c566919d20575cf52715df81822ccd5d9c4b` |
-| [7723mod/LSPosed 最新稳定版](https://github.com/7723mod/LSPosed/releases/latest)当时指向 [v1.1.0 build 857](https://github.com/7723mod/LSPosed/releases/tag/v1.1.0)；[CLI JAR](https://github.com/7723mod/LSPosed/releases/download/v1.1.0/jar-v1.1.0-857-release.jar) 与 [GitHub 发布摘要](https://github.com/7723mod/LSPosed/releases/expanded_assets/v1.1.0)一致 | `903f5899f710fe920d2a48035f91d0b2a1f86eee86fcff53618ea9f9bd0b6a3d` |
+| [7723mod/NPatch 最新稳定版](https://github.com/7723mod/NPatch/releases/latest)当时指向 [v1.1.0 build 857](https://github.com/7723mod/NPatch/releases/tag/v1.1.0)；[CLI JAR](https://github.com/7723mod/NPatch/releases/download/v1.1.0/jar-v1.1.0-857-release.jar) 与 [GitHub 发布摘要](https://github.com/7723mod/NPatch/releases/expanded_assets/v1.1.0)一致 | `903f5899f710fe920d2a48035f91d0b2a1f86eee86fcff53618ea9f9bd0b6a3d` |
 
 ## 从仓库根目录操作
 
@@ -63,7 +63,7 @@ python tools/check_startup.py -s <ADB序列号>
 python tools/integrate.py fetch --source official
 $apk = '.local/integration/RedefineNCM-0.2.0-NCM-9.6.43-arm64.apk'
 if ((Get-FileHash $apk).Hash -ne '9543b6aed29ec4708348cffc8c0c893011d102b9f845bf04fe8c098ebc06d363') { throw 'APK digest mismatch' }
-python -c "import sys,zipfile,pathlib; path=pathlib.Path(sys.argv[1]); data=zipfile.ZipFile(path).read('assets/lsposed/modules/com.redstar.redefinencm.apk'); path.with_name('RedefineNCM-0.2.0-module-release.apk').open('xb').write(data)" $apk
+python -c "import sys,zipfile,pathlib; path=pathlib.Path(sys.argv[1]); data=zipfile.ZipFile(path).read('assets/npatch/modules/com.redstar.redefinencm.apk'); path.with_name('RedefineNCM-0.2.0-module-release.apk').open('xb').write(data)" $apk
 python tools/integrate.py verify --source official
 ```
 

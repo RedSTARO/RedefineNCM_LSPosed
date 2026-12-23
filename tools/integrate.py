@@ -22,7 +22,7 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / '.local/integration'
 CLI = WORK / 'lsposed.jar'
-CLI_URL = 'https://github.com/7723mod/LSPosed/releases/download/v1.1.0/jar-v1.1.0-857-release.jar'
+CLI_URL = 'https://github.com/7723mod/NPatch/releases/download/v1.1.0/jar-v1.1.0-857-release.jar'
 CLI_SHA = '903f5899f710fe920d2a48035f91d0b2a1f86eee86fcff53618ea9f9bd0b6a3d'
 BOOTSTRAP_SHA = 'bea4a09ea1b799b8c738a942d3dabdeac4f5ed25d61449d1fc89ecb441985d75'
 BUILD_JARS = {
@@ -44,7 +44,7 @@ TARGET = MODULE + '.music'
 RELEASE = '0.2.0'
 RELEASE_CERT = '2e68e3f035a8c0e9b39bd61bba1620ee486760adc983cb05ed4d3908fb688cc2'
 DEFAULT_MODULE = WORK / f'RedefineNCM-{RELEASE}-module-release.apk'
-ASSETS = 'assets/lsposed/'
+ASSETS = 'assets/npatch/'
 EXE = '.exe' if os.name == 'nt' else ''
 
 
@@ -159,7 +159,7 @@ class Tools:
         out = self.tmp / 'output'
         out.mkdir()
         self.run(*self.java, '-jar', CLI, '--sigbypasslv', '0', '--injectdex', '--embed', module,
-                 '--newpackage', TARGET, '--name', 'RedefineNCM', '--lsposed-keystore', '--output', out, host)
+                 '--newpackage', TARGET, '--name', 'RedefineNCM', '--npatch-keystore', '--output', out, host)
         apks = list(out.glob('*.apk'))
         require(len(apks) == 1, 'Expected one LSPosed output APK. No output was published.')
         self.run(self.javac, '-proc:none', '-encoding', 'UTF-8', '-cp', CLI, '-d', self.tmp,
@@ -220,7 +220,7 @@ def check_coexistence(before, after):
     app, = elements(after, 'manifest', 'application')
     source, = elements(before, 'manifest', 'application')
     require(app == {**source, 'label': 'RedefineNCM',
-                    'appComponentFactory': 'top.nkbe.lsposed.metaloader.LSPAppComponentFactoryStub'},
+                    'appComponentFactory': 'top.nkbe.npatch.metaloader.LSPAppComponentFactoryStub'},
             'Unexpected application attributes')
     print(f'Isolated {len(new)} unique provider authorities and {len(perms)} custom permissions')
 
@@ -314,7 +314,7 @@ def check_contents(apk, host, module_sha):
         check_origin(apk, z.getinfo(ASSETS + 'origin.apk'), host)
         with ZipFile(host) as source:
             bootstrap = check_host_dex(z, source)
-        for filename in ['loader.bin', 'liblsposed.so']:
+        for filename in ['loader.bin', 'libnpatch.so']:
             path = ASSETS + filename
             require(z.read(path) == cli.read(path),
                     'Unexpected LSPosed resource: ' + path)

@@ -23,7 +23,7 @@ public final class Coexist {
     private static final String ORIGINAL = "com.netease.cloudmusic";
     private static final String TARGET = "com.redstar.redefinencm.music";
     private static final String MANIFEST = "AndroidManifest.xml";
-    private static final String ORIGIN = "assets/lsposed/origin.apk";
+    private static final String ORIGIN = "assets/npatch/origin.apk";
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final Set<String> PERMISSION_TAGS = Set.of("permission", "uses-permission", "uses-permission-sdk-23");
     private static final Set<String> GUARDS = Set.of("permission", "readPermission", "writePermission");
@@ -99,9 +99,9 @@ public final class Coexist {
             out.putNextEntry("classes22.dex");
             out.write(java.nio.file.Files.readAllBytes(bootstrap.toPath()));
             out.closeEntry();
-            for (String name : new String[]{"assets/lsposed/config.json",
-                    "assets/lsposed/loader.bin", "assets/lsposed/liblsposed.so",
-                    "assets/lsposed/modules/com.redstar.redefinencm.apk"}) {
+            for (String name : new String[]{"assets/npatch/config.json",
+                    "assets/npatch/loader.bin", "assets/npatch/libnpatch.so",
+                    "assets/npatch/modules/com.redstar.redefinencm.apk"}) {
                 var entry = patch.getEntryNonNull(name);
                 out.setMethod(entry.getMethod());
                 out.putNextEntry(name);

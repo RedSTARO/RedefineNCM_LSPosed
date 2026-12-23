@@ -23,7 +23,7 @@ public final class RelocateBootstrap {
             }
         });
         try (var cli = new ZipFile(args[0]);
-             var input = new BufferedInputStream(cli.getInputStream(cli.getEntry("assets/lsposed/metaloader.dex")))) {
+             var input = new BufferedInputStream(cli.getInputStream(cli.getEntry("assets/npatch/metaloader.dex")))) {
             var dex = DexBackedDexFile.fromInputStream(Opcodes.forApi(28), input);
             DexPool.writeTo(args[1], rewriter.getDexFileRewriter().rewrite(dex));
         }
