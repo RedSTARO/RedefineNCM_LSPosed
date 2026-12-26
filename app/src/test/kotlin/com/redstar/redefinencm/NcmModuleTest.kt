@@ -5,6 +5,10 @@ import android.app.Application
 import android.app.Instrumentation
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
+import android.content.res.AssetManager
+import android.content.res.Configuration
+import android.content.res.Resources
+import android.util.DisplayMetrics
 import android.view.MotionEvent
 import android.widget.FrameLayout
 import android.widget.RelativeLayout
@@ -14,6 +18,7 @@ import io.github.libxposed.api.error.HookFailedError
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -46,6 +51,10 @@ class NcmModuleTest {
         var removals = 0
         init { attachBaseContext(application) }
         override fun getPackageName() = owner
+        // The module resolves host ids from the application's own resource table. The test
+        // package has no host entries, so resolve the three dock anchors the module gates on
+        // and leave every other entry unresolved, exactly as an unknown build would.
+        override fun getResources(): Resources = FixtureResources(application.assets)
         override fun registerActivityLifecycleCallbacks(callback: ActivityLifecycleCallbacks) {
             assertTrue(callback is HostRuntime)
             registrations++
@@ -54,6 +63,21 @@ class NcmModuleTest {
             assertTrue(callback is HostRuntime)
             removals++
         }
+    }
+
+    @Suppress("DEPRECATION") // The single-argument Resources constructor is package-private.
+    private class FixtureResources(assetManager: AssetManager) :
+        Resources(assetManager, DisplayMetrics(), Configuration()) {
+        override fun getIdentifier(name: String, defType: String, defPackage: String): Int = when (name) {
+            "mainActivityContainer" -> 0x7f091fcf
+            "bottomNav" -> 0x7f09062a
+            "minPlayerBarContainer" -> 0x7f092128
+            else -> 0
+        }
+    }
+
+    @Before fun hostIds() {
+        applyHostIdFixtures()
     }
 
     class ForegroundActivity : Activity() {
@@ -73,7 +97,7 @@ class NcmModuleTest {
             call(method.name, args ?: emptyArray())
         } as T
 
-    private fun load(version: Long = SUPPORTED_BUILD, failLocal: Boolean = false,
+    private fun load(version: Long = 9_006_043L, failLocal: Boolean = false,
                      mainProcess: String = owner, process: String = mainProcess, playbackApi: Boolean = true,
                      framework: String = "test") {
         val loader = object : ClassLoader(NcmModuleTest::class.java.classLoader) {
@@ -160,7 +184,7 @@ class NcmModuleTest {
         assertEquals(1, calls)
         assertEquals(1, host.registrations)
         assertHooks("newApplication", "callApplicationOnCreate", "release", "setActive",
-            "callActivityOnResume", "callActivityOnNewIntent", "dispatchTouchEvent")
+            "callActivityOnResume", "dispatchTouchEvent")
         create { null }
         assertEquals(1, host.registrations)
     }
@@ -170,7 +194,7 @@ class NcmModuleTest {
         var calls = 0
         create { calls++; null }
         assertEquals(1, calls)
-        assertHooks("newApplication", "callApplicationOnCreate", "callActivityOnResume", "callActivityOnNewIntent",
+        assertHooks("newApplication", "callApplicationOnCreate", "callActivityOnResume",
             "dispatchTouchEvent")
         assertEquals(1, host.registrations)
     }
@@ -230,10 +254,11 @@ class NcmModuleTest {
     }
 
     @Test fun anotherVersionCanObserveTheUiWithoutAssumingItsLayout() {
-        load(SUPPORTED_BUILD + 1)
+        load(9_006_044L)
         assertEquals(42, create { 42 })
+        // No build number gates the dock anymore; the resolved host ids do.
         assertHooks("newApplication", "callApplicationOnCreate", "release", "setActive",
-            "callActivityOnResume", "callActivityOnNewIntent")
+            "callActivityOnResume", "dispatchTouchEvent")
         assertEquals(1, host.registrations)
     }
 
@@ -242,7 +267,8 @@ class NcmModuleTest {
         load(88L, mainProcess = "example.player")
         assertHooks("callApplicationOnCreate", launchGuard = BuildConfig.HARD_SLIM)
         create { null }
-        assertHooks("callApplicationOnCreate", "callActivityOnResume", "callActivityOnNewIntent", "release", "setActive")
+        assertHooks("callApplicationOnCreate", "callActivityOnResume", "release", "setActive",
+            "dispatchTouchEvent")
         assertEquals(1, host.registrations)
     }
 
@@ -290,7 +316,7 @@ class NcmModuleTest {
             content.addView(root)
             activity.setContentView(content)
             runtime.onActivityResumed(activity)
-            assertNull(surfaceFor(activity))
+            assertNull(playerRoot(activity))
             assertNull(front.get(runtime))
             runtime.onActivityPaused(activity)
             content.removeView(root)
@@ -302,7 +328,7 @@ class NcmModuleTest {
             assertNull(front.get(runtime))
             activity.setContentView(root)
             activity.window.decorView.viewTreeObserver.dispatchOnGlobalLayout()
-            assertEquals(SurfaceKind.PLAYER, surfaceFor(activity))
+            assertSame(root, playerRoot(activity))
             assertFalse((front.get(runtime) as HostSurface).needsSession)
         } finally {
             runtime.onActivityDestroyed(activity)

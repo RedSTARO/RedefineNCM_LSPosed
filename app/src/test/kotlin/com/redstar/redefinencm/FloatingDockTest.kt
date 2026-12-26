@@ -37,6 +37,7 @@ import com.reactnativepagerview.NestedScrollableHost
 import com.shopify.reactnative.flash_list.AutoLayoutView
 import java.time.Duration
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -49,6 +50,10 @@ import org.robolectric.util.ReflectionHelpers
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w800dp-h840dp-mdpi")
 class FloatingDockTest {
+    @Before fun hostIds() {
+        applyHostIdFixtures()
+    }
+
     @Test fun placementFitsSafeInsetsPhoneAndWideWindows() {
         val phone = requireNotNull(dockPlacement(375, 800, 1f, 1f, 5, 0, 0, 24))
         assertEquals(DockPlacement(351, 12, 12, 32, 24), phone)
@@ -472,19 +477,20 @@ class FloatingDockTest {
         assertEquals(right, h.nav.translationX, 0f)
     }
 
-    @Test fun aSettingsShortcutWithoutFocusDoesNotDisarmTheMainDock() = withHost { h ->
+    @Test fun aRetiredShortcutIntentIsIgnoredAndFocusLossDoesNotDisarmTheMainDock() = withHost { h ->
         val activity = h.activity
         Options(floatingDock = true).save(activity)
         val runtime = HostRuntime(activity.application, activity.resources, ProcessSessions()).apply {
             floatingDockAvailable = true
         }
         try {
+            val owner = activity.packageName
+            activity.intent = Intent("$owner.REDEFINE_SETTINGS").setComponent(ComponentName(owner, MAIN_ACTIVITY))
             runtime.onActivityResumed(activity)
+            assertEquals("$owner.REDEFINE_SETTINGS", activity.intent.action)
             h.arrange()
             val dock = requireNotNull(runtime.dockForTouch(activity))
-            val owner = activity.packageName
             h.focus(false)
-            runtime.receive(activity, Intent("$owner.REDEFINE_SETTINGS").setComponent(ComponentName(owner, MAIN_ACTIVITY)))
             assertSame(dock, runtime.dockForTouch(activity))
         } finally {
             runtime.onActivityDestroyed(activity)

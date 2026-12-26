@@ -15,15 +15,12 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import androidx.annotation.IdRes
 import androidx.compose.runtime.Composable
 
-// IDs in the verified 9.6.43 player layout, not in the module's resource table.
-@SuppressLint("ResourceType") @IdRes private const val PLAYER_ROOT = 0x7f0929e9
-@SuppressLint("ResourceType") @IdRes private const val PLAYER_CONTAINER = 0x7f092a36
-
-/** Match only a standalone player root, never an embedded player or the home mini bar. */
-internal fun playerRoot(activity: Activity): ViewGroup? {
+/** Match only a standalone player root, never an embedded player or the home mini bar.
+ *  With [hidden], a root already INVISIBLE because the replacement pre-hid it before the
+ *  first draw also matches; every other requirement stays the same. */
+internal fun playerRoot(activity: Activity, hidden: Boolean = false): ViewGroup? {
     val parent = activity.findViewById<View>(android.R.id.content) as? FrameLayout ?: return null
     if (!parent.isAttachedToWindow || parent.layoutTransition != null) return null
     if (parent.childCount == 2) {
@@ -31,7 +28,8 @@ internal fun playerRoot(activity: Activity): ViewGroup? {
         if (extra.visibility != View.GONE || extra.javaClass.simpleName != "GlobalFloatingContainer") return null
     } else if (parent.childCount != 1) return null
     val root = parent.getChildAt(0) as? ViewGroup ?: return null
-    if (!root.isShown || !root.isEnabled || root.alpha != 1f || root.layoutParams !is FrameLayout.LayoutParams) return null
+    val shown = root.isShown || (hidden && root.visibility == View.INVISIBLE && parent.isShown)
+    if (!shown || !root.isEnabled || root.alpha != 1f || root.layoutParams !is FrameLayout.LayoutParams) return null
     val knownIds = root.id == PLAYER_ROOT
     if (!knownIds && root.javaClass.simpleName != "PlayerContainerRelativeLayout") return null
     if (root.showsPodcast()) return null
@@ -102,7 +100,7 @@ internal class PlayerSlot(
     fun open(onSongReady: () -> Unit = {}, content: @Composable () -> Unit): Boolean {
         if (closed || activity.isFinishing || activity.isDestroyed) return false
         frame?.let { return it.isAttachedToWindow }
-        val root = playerRoot(activity) ?: return false
+        val root = playerRoot(activity, hidden = true) ?: return false
         val parent = root.parent as? FrameLayout ?: return false
         val params = root.layoutParams as? FrameLayout.LayoutParams ?: return false
         onSongReady()
@@ -179,21 +177,36 @@ internal class PlayerSlot(
         nativeFocus = null
         frame = null
         layer = null
+        val leaving = activity.isFinishing || activity.isDestroyed
         try {
             unregister?.invoke()
         } finally {
             unregister = null
+        }
+        if (leaving) {
+            // The window is leaving. Restoring the native hierarchy now would flash the
+            // original player during the exit animation; keep it hidden and release the
+            // composition only when the window is actually removed.
+            restoreBars = null
+            replacement?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(view: View) = Unit
+                override fun onViewDetachedFromWindow(view: View) {
+                    view.removeOnAttachStateChangeListener(this)
+                    composition?.close()
+                }
+            })
+            return
+        }
+        try {
+            (replacement?.parent as? ViewGroup)?.removeView(replacement)
+        } finally {
             try {
-                (replacement?.parent as? ViewGroup)?.removeView(replacement)
+                if (root?.visibility == View.INVISIBLE) root.visibility = View.VISIBLE
+                if (focus?.isShown == true && !activity.isFinishing && !activity.isDestroyed) focus.requestFocus()
             } finally {
-                try {
-                    if (root?.visibility == View.INVISIBLE) root.visibility = View.VISIBLE
-                    if (focus?.isShown == true && !activity.isFinishing && !activity.isDestroyed) focus.requestFocus()
-                } finally {
-                    try { restoreBars?.invoke() } finally {
-                        restoreBars = null
-                        composition?.close()
-                    }
+                try { restoreBars?.invoke() } finally {
+                    restoreBars = null
+                    composition?.close()
                 }
             }
         }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -40,6 +41,10 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class HostSongTest {
+    @Before fun hostIds() {
+        applyHostIdFixtures()
+    }
+
     private val owner = Robolectric.buildActivity(HostPlayerButtonsTest.Player::class.java).setup()
     private val activity = owner.get()
     private val decor = activity.window.decorView
@@ -174,7 +179,7 @@ class HostSongTest {
     }
 
     private fun surface(route: Route, verify: suspend (Selection) -> Boolean = { false }) =
-        HostSurface(activity, SurfaceKind.PLAYER, activity.resources,
+        HostSurface(activity, activity.resources,
         route, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
         LyricsRepository { _, _ -> error("No remote requests for a page without an ID") },
         { throw it },
@@ -227,7 +232,9 @@ class HostSongTest {
             artist.visibility = View.INVISIBLE
             surface.start()
             surface.discovered()
-            assertTrue(root.isShown)
+            // The native player is pre-hidden before its first draw; the page is not
+            // recognised until the labels become readable.
+            assertEquals(View.INVISIBLE, root.visibility)
             artist.visibility = View.VISIBLE
             decor.viewTreeObserver.dispatchOnGlobalLayout()
             assertEquals(View.INVISIBLE, root.visibility)
@@ -281,22 +288,29 @@ class HostSongTest {
         val route = Route()
         val surface = surface(route)
         val parent = root.parent as ViewGroup
+        lateinit var replacement: View
         try {
             surface.start()
             surface.discovered()
-            val player = parent.getChildAt(0)
-            assertNotSame(root, player)
+            replacement = parent.getChildAt(0)
+            assertNotSame(root, replacement)
             assertFalse(activity.isFinishing)
             for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-                assertTrue(player.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
+                assertTrue(replacement.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
             }
             assertTrue(activity.isFinishing)
             assertFalse(route.native)
             assertFalse(surface.needsSession)
             surface.discovered()
-            assertSame(player, parent.getChildAt(0))
+            assertSame(replacement, parent.getChildAt(0))
             assertEquals(2, parent.childCount)
         } finally { surface.close() }
+        // The finishing window keeps the replacement until the window is removed, so the
+        // exit animation never flashes the native player.
+        assertSame(replacement, parent.getChildAt(0))
+        assertEquals(2, parent.childCount)
+        assertEquals(View.INVISIBLE, root.visibility)
+        parent.removeView(replacement)
         assertSame(root, parent.getChildAt(0))
         assertEquals(1, parent.childCount)
     }

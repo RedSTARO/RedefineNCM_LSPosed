@@ -34,7 +34,6 @@ internal fun PlayerScreen(
     showLyrics: Boolean,
     onFullLyrics: (Boolean) -> Unit,
     onClose: () -> Unit,
-    onSettings: () -> Unit,
     onRetry: () -> Unit,
     onAction: (Selection, Action, Long?) -> Unit,
     modifier: Modifier = Modifier,
@@ -45,7 +44,7 @@ internal fun PlayerScreen(
     // Keep the stale-command guard outside key(): it must see the latest occurrence even on A→B→A.
     val animate = motion && !LocalReducedMotion.current
     val player = rememberHostPlayer(snapshot, artwork, position, onAction, lyrics, animate, showLyrics,
-        onSettings, onOriginal, onRetry, buttons, onPageAction)
+        onOriginal, onRetry, buttons, onPageAction)
     val expanded = fullLyrics && showLyrics
     FollowArtworkTheme(player.artwork, snapshot.sample.media != null)
     Box(modifier.fillMaxSize().semantics { paneTitle = if (expanded) strings.lyrics else strings.nowPlaying }) {

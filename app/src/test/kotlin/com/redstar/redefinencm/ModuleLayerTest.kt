@@ -63,30 +63,14 @@ class ModuleLayerTest {
         controller.pause().stop().destroy()
     }
 
-    @Test fun standaloneSettingsBackDoesNotFinishTheHostActivity() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
-        val activity = controller.get()
-        var backs = 0
-        val window = SettingsWindow(activity, activity.resources, { throw it }) { backs++ }
-        window.open { Text("设置") }
-        window.bars(false)
-        window.cancel()
-        assertEquals(1, backs)
-        assertTrue(window.isShowing)
-        assertFalse(activity.isFinishing)
-        window.close()
-        assertFalse(window.isShowing)
-        controller.pause().stop().destroy()
-    }
-
-    @Test fun allFeaturesCanBeRestoredFromNativeSettings() {
+    @Test fun privateOptionsSurviveRestartWithoutAnyPlayerContent() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
         assertFalse(Options.load(activity).floatingDock)
         val off = Options(false, false, false, false, false, false, false, floatingDock = true)
         off.save(activity)
         assertEquals(off, Options.load(activity))
-        assertNull(surfaceFor(activity)) // An ordinary window has neither player nor settings content.
+        assertNull(playerRoot(activity))
         Options().save(activity)
         assertEquals(Options(), Options.load(activity))
         controller.pause().stop().destroy()

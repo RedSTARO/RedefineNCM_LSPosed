@@ -17,11 +17,13 @@ private inline fun <T> hostValue(block: () -> T): T? = try {
     block()
 } catch (_: Exception) { null } catch (_: LinkageError) { null }
 
-/** Read-only 9.6.43 player presentation. Access on the main thread, like the host's own timer. */
+/** Read-only host player presentation. Access on the main thread, like the host's own timer.
+ *  Obfuscated utility and accessor names move between builds; resolve each by its signature
+ *  from the current or a previous name so one build cannot break the whole adaptation. */
 internal class HostPresentation(
     private val activity: Activity,
     service: Class<*>? = hostValue { activity.javaClass.classLoader!!.loadClass("$HOST_CODE.service.MainProcessPlayService") },
-    client: Class<*>? = hostValue { activity.javaClass.classLoader!!.loadClass("$HOST_CODE.utils.wj") },
+    client: Class<*>? = hostValue { resolveClient(activity.javaClass.classLoader) },
     lyricClock: Class<*>? = hostValue { activity.javaClass.classLoader!!.loadClass("$HOST_CODE.module.lyric.j") },
 ) {
     /** Artwork is borrowed from the host. Copy it before retaining it; never recycle the original. */
@@ -41,11 +43,11 @@ internal class HostPresentation(
     private val duration = hostValue { current?.returnType?.getMethod("getDuration") }
     private val name = hostValue { current?.returnType?.getMethod("getMusicName") }
     private val singer = hostValue { current?.returnType?.getMethod("getSingerName") }
-    private val player = hostValue { client?.getMethod("q7")?.invoke(null) }
-    private val uiMusic = hostValue { client?.getMethod("h6") }
+    private val player = hostValue { client?.let(::selfGetter)?.invoke(null) }
+    private val uiMusic = hostValue { client?.let(::uiMusicGetter) }
     private val time = hostValue { client?.getMethod("getCurrentTime") }
     private val playing = hostValue { client?.getMethod("isPlaying") }
-    private val timer = hostValue { client?.getMethod("w") }
+    private val timer = hostValue { client?.let(::timerGetter) }
     private val cover = hostValue { current?.let { Cover(activity.javaClass, it.returnType) } }
     private val binding by lazy(LazyThreadSafetyMode.NONE) {
         hostValue { if (service != null && current != null) PageBinding(activity.javaClass, service, current.returnType) else null }
@@ -79,18 +81,35 @@ internal class HostPresentation(
         private val page = host.getMethod("getCurrentMusic")
         private val filterId = music.getMethod("getFilterMusicId")
         private val program = music.getMethod("isRawBizTypeProgram")
-        private val state = host.getMethod("k0")
+        // k0 returned the redux page state; the accessor name moves between builds.
+        private val state = host.methods.firstOrNull { it.name == "k0" &&
+            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) }?.takeIf {
+            runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
+        } ?: host.methods.firstOrNull { it.name == "e0" &&
+            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) }?.takeIf {
+            runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
+        } ?: host.methods.firstOrNull {
+            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) &&
+                runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
+        } ?: error("No page state accessor on $host")
         private val info = state.returnType.getMethod("getMusicInfoState")
         private val matchedId = info.returnType.getMethod("getMatchedMusicId")
         private val musicId = info.returnType.getMethod("getMusicId")
-        private val downloaded = host.classLoader!!.loadClass("jo0.j").getMethod("Q0", music)
+        // jo0.j.Q0 flagged a downloaded track; the utility name moves between builds.
+        private val downloaded = listOf("jo0.j", "$HOST_CODE.ai0.p0").firstNotNullOfOrNull { name ->
+            runCatching { host.classLoader!!.loadClass(name).getMethod("Q0", music) }.getOrNull()?.takeIf {
+                Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE
+            }
+        }
         private val paused = service.getMethod("isPlayingPausedByUserOrStopped")
         private val playing = service.getMethod("isRealPlaying")
         private val playType = service.getMethod("getPlayType")
-        private val receive = host.superclass!!.getDeclaredMethod("onTypedMusicInfo", Integer.TYPE, Integer.TYPE, Any::class.java).apply {
-            require(declaringClass.name == "$HOST_CODE.activity.f9" && returnType == Void.TYPE)
-            isAccessible = true
-        }
+        // The typed receiver lives on the page superclass; its obfuscated name is not stable.
+        private val receive = generateSequence(host.superclass) { it.superclass }
+            .mapNotNull { superclass -> superclass.declaredMethods.firstOrNull {
+                it.name == "onTypedMusicInfo" && it.returnType == Void.TYPE &&
+                    it.parameterTypes.contentEquals(arrayOf(Integer.TYPE, Integer.TYPE, Any::class.java))
+            }?.also { it.isAccessible = true } }.first()
 
         fun hasSong(activity: Activity, id: Long) = page.invoke(activity)?.let { filterId.invoke(it) } == id
 
@@ -101,7 +120,7 @@ internal class HostPresentation(
             return (if (matched > 0) matched else musicId.invoke(item)) == id
         }
 
-        fun event(song: Any, ms: Int, length: Int) = arrayOf(song, ms, length, downloaded.invoke(null, song),
+        fun event(song: Any, ms: Int, length: Int) = arrayOf(song, ms, length, downloaded?.invoke(null, song) ?: false,
             paused.invoke(null) == false, playing.invoke(null), SystemClock.elapsedRealtime())
 
         fun deliver(activity: Activity, event: Array<Any?>) {
@@ -126,6 +145,58 @@ internal class HostPresentation(
     }
 
     private fun uiId() = hostValue { uiMusic?.invoke(player)?.let { id?.invoke(it) as? Long } }
+
+    private companion object {
+        /** The player client singleton moved between utility names; keep the class that still
+         *  exposes the static self getter both builds use. */
+        fun resolveClient(loader: ClassLoader): Class<*>? {
+            for (name in listOf("$HOST_CODE.utils.wj", "$HOST_CODE.utils.vj")) {
+                val type = runCatching { loader.loadClass(name) }.getOrNull() ?: continue
+                if (type.declaredMethods.any {
+                        Modifier.isStatic(it.modifiers) && it.parameterCount == 0 && it.returnType == type
+                    }) {
+                    return type
+                }
+            }
+            return null
+        }
+
+        fun selfGetter(client: Class<*>): java.lang.reflect.Method =
+            client.declaredMethods.firstOrNull {
+                Modifier.isStatic(it.modifiers) && it.parameterCount == 0 && it.returnType == client
+            } ?: error("No self getter on $client")
+
+        /** h6 returned the UI's current music; the obfuscated name moves with the client.
+         *  Identify it by the id accessor both music models expose, not by one model name. */
+        fun uiMusicGetter(client: Class<*>): java.lang.reflect.Method {
+            val candidates = client.methods.filter {
+                it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) && it.returnType != client &&
+                    runCatching { it.returnType.getMethod("getFilterMusicId") }.getOrNull()
+                        ?.returnType == java.lang.Long.TYPE
+            }
+            return candidates.firstOrNull { it.name == "h6" } ?: candidates.firstOrNull { it.name == "j6" }
+                ?: candidates.singleOrNull() ?: error("No UI music getter on $client")
+        }
+
+        /** w returned the progress timer; find the type that still adds and removes one listener. */
+        fun timerGetter(client: Class<*>): java.lang.reflect.Method {
+            val named = client.methods.firstOrNull {
+                it.name == "w" && it.parameterCount == 0 && !Modifier.isStatic(it.modifiers)
+            }
+            if (named != null) return named
+            return client.methods.firstOrNull { candidate ->
+                candidate.parameterCount == 0 && !Modifier.isStatic(candidate.modifiers) &&
+                    candidate.returnType != Any::class.java &&
+                    runCatching {
+                        val type = candidate.returnType
+                        val add = type.methods.single { it.name == "c" && it.parameterCount == 1 }
+                        val listener = add.parameterTypes.single()
+                        listener.isInterface && type.getMethod("b", listener) != null &&
+                            listener.getMethod("a", Integer.TYPE, Integer.TYPE, java.lang.Boolean.TYPE) != null
+                    }.getOrDefault(false)
+            } ?: error("No progress timer getter on $client")
+        }
+    }
 
     // wj.getCurrentTime reads MainProgressPlayerTimer.f, also used by NetEase's lyric UI.
     // The similarly named static service method can take a native player lock instead.
@@ -210,6 +281,16 @@ internal class HostPresentation(
         private val rate = hostValue { type.getMethod("d").takeIf {
             it.returnType == java.lang.Float.TYPE && !Modifier.isStatic(it.modifiers)
         } }
+        // Newer builds may deliver the clock without the song-keyed argument; keep both
+        // overloads so the keyless delivery still advances the same timeline.
+        private val tick3 = callbackType.declaredMethods.firstOrNull {
+            it.name == "onLrcTimerUpdate" && it.parameterCount == 3 &&
+                it.parameterTypes[0] == Integer.TYPE
+        }.also { check(it?.returnType == Void.TYPE) }
+        private val tick2 = callbackType.declaredMethods.firstOrNull {
+            it.name == "onLrcTimerUpdate" && it.parameterCount == 2 &&
+                it.parameterTypes[0] == Integer.TYPE
+        }.also { check(it?.returnType == Void.TYPE) }
 
         fun listen(songId: Long, onPosition: (Long, Long, Float) -> Unit): AutoCloseable? {
             val source = instance.invoke(null) ?: return null
@@ -223,10 +304,11 @@ internal class HostPresentation(
                     "hashCode" -> System.identityHashCode(proxy)
                     "toString" -> "RedefineNCM.LyricPosition"
                     else -> {
-                        if (method == tick && Looper.myLooper() === main && callback != null) hostValue {
+                        val keyed = method == tick3
+                        if ((keyed || method == tick2) && Looper.myLooper() === main && callback != null) hostValue {
                             val ms = args!![0] as Int
-                            val sampledAt = args[2] as Long
-                            if (ms >= 0 && args[1] == songId && sampledAt >= lastSampleAt) {
+                            val sampledAt = if (keyed) args[2] as Long else args[1] as Long
+                            if (ms >= 0 && (!keyed || args[1] == songId) && sampledAt >= lastSampleAt) {
                                 lastSampleAt = sampledAt
                                 val speed = hostValue { rate?.invoke(source) as? Float } ?: 1f
                                 callback?.invoke(ms.toLong(), sampledAt, speed)
@@ -247,10 +329,19 @@ internal class HostPresentation(
     }
 
     private class Cover(host: Class<*>, music: Class<*>) {
-        private val disc = host.getMethod("D4")
+        // D4 returned the disc flipper; the accessor name and return type move between builds.
+        private val disc = host.methods.filter {
+            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) &&
+                ViewFlipper::class.java.isAssignableFrom(it.returnType)
+        }.let { flippers ->
+            flippers.firstOrNull { it.name == "D4" } ?: flippers.firstOrNull { it.name == "h4" }
+                ?: flippers.singleOrNull() ?: error("No disc view accessor on $host")
+        }
         private val album = music.getMethod("getAlbumCoverUrl")
         private val local = music.getMethod("getLocalAlbumCoverUrl")
-        private val normalize by lazy { host.classLoader!!.loadClass("lg2.c").getMethod("d", String::class.java) }
+        private val normalize by lazy {
+            runCatching { host.classLoader!!.loadClass("lg2.c").getMethod("d", String::class.java) }.getOrNull()
+        }
 
         fun read(activity: Activity, song: Any): Bitmap? {
             // PlayerActivity.a9/Lb → nj: only the current disc, never preloaded siblings.
@@ -262,8 +353,13 @@ internal class HostPresentation(
             // failure. A previous song's artwork can remain visible while the next is loading.
             val remote = (album.invoke(song) as? String).orEmpty()
             val path = (local.invoke(song) as? String).orEmpty()
-            val key = if (path.isEmpty()) remote else remote + (normalize.invoke(null, path) as String)
-            if (tag != key) return null
+            // The delivery hook keys the tag with the build's own path normalization. When that
+            // helper moves between builds, accept the raw suffix and the bare remote as well.
+            val keys = buildList {
+                add(remote)
+                if (path.isNotEmpty()) add(remote + (normalize?.invoke(null, path) as? String ?: path))
+            }
+            if (tag !in keys) return null
             val hierarchy = image.javaClass.getMethod("getHierarchy").invoke(image) ?: return null
             val actual = hierarchy.javaClass.getMethod("getActualImageDrawable").invoke(hierarchy) ?: return null
             val bitmap = when {

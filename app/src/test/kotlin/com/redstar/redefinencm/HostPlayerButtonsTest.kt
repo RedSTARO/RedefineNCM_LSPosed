@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import mi0.m1
 import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -42,17 +43,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
 class HostPlayerButtonsTest {
+    @Before fun hostIds() {
+        applyHostIdFixtures()
+    }
+
     class Music(var musicId: Long = 53L, var matchedMusicId: Long = 0L)
     class Operator(var isStar: Boolean = false, var hideLikeAndCountView: Boolean = false)
     class Control(var playMode: Int = 1)
     class Component(var isLikeAnimFinished: Boolean = true)
+    class Star(var isLikeAnimFinished: Boolean = true)
+
+    /** Later builds keep the component lock as a field and dispatch the like through Ue. */
+    open class StarOnly : Base() {
+        val star = Star()
+        fun Ue(source: ai0.k1) { calls += "star:click" }
+    }
+
     class Page {
         val musicInfoState = Music()
         val playerOperatorState = Operator()
         val playerControlState = Control()
     }
 
-    open class Base : Activity() {
+    open class HostBase : Activity() {
         val calls = mutableListOf<String>()
         val song = MusicInfo()
         var currentMusic: MusicInfo? = song
@@ -61,7 +74,15 @@ class HostPlayerButtonsTest {
         var isNetworkActive = true
         fun k0(): Page = if (unavailable) error("state not ready") else page
         fun showPlayerListDialog() { calls += "queue" }
-        fun P3() { calls += "cycle" }
+    }
+
+    open class Base : HostBase() {
+        fun P3() { calls += "cycle"; page.playerControlState.playMode += 1 }
+    }
+
+    /** Later builds move the cycle to v3; the store still moves so detection works. */
+    open class ModeOnly : HostBase() {
+        fun v3() { calls += "v3"; page.playerControlState.playMode += 1 }
     }
 
     class Player : Base() {
@@ -88,7 +109,7 @@ class HostPlayerButtonsTest {
     private var verify: suspend (Selection) -> Boolean = { it == key }
     private var presentation: HostPresentation? = null
     private val surface by lazy {
-        HostSurface(activity, SurfaceKind.PLAYER, activity.resources, route,
+        HostSurface(activity, activity.resources, route,
             CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
             LyricsRepository { _, _ -> error("no network") },
             { throw it }, verifySelection = { verify(it) }, presentation = presentation)
@@ -151,8 +172,8 @@ class HostPlayerButtonsTest {
         for (label in listOf("喜欢", "播放队列", "评论", "列表循环")) nodes.action(label)()
         assertEquals(listOf("star:Vinyl", "queue", "comments:false", "cycle", "hint"), calls)
         assertEquals(false, state().favorite)
-        assertEquals(PlayMode.LIST_LOOP, state().mode)
-        assertFalse(route.native || route.settings)
+        assertEquals(PlayMode.SHUFFLE, state().mode)
+        assertTrue(route.playback && !route.native)
     }
 
     @Test fun portraitUsesBusinessMethodsWithoutButtonViewsOrOptimisticState() = checkDeck()
@@ -191,7 +212,7 @@ class HostPlayerButtonsTest {
         assertEquals(listOf("shuffle-settings"), calls)
         nodes.action("随机播放")()
         assertEquals(listOf("shuffle-settings", "cycle", "hint"), calls)
-        assertFalse(route.native || route.settings)
+        assertTrue(route.playback && !route.native)
     }
 
     @Test fun shuffleLongPressOpensOnlyTheHostSheet() = checkShuffleDeck()
@@ -365,15 +386,43 @@ class HostPlayerButtonsTest {
         assertEquals(listOf("comments:false"), calls)
     }
 
-    @Test fun incompleteModeApiDoesNotPartiallySwitchOrDisableQueue() {
+    @Test fun modeSwitchWithoutHintStillChangesModeAndKeepsQueue() {
+        // Later builds drop the legacy icon sync; the cycle alone must still switch and the
+        // remaining buttons must stay enabled.
         val other = Robolectric.buildActivity(Base::class.java).setup()
         try {
             val api = HostPlayerButtons(other.get())
             val buttons = checkNotNull(api.read(item))
-            assertFalse(buttons.canChangeMode || buttons.canFavorite || buttons.canComment)
-            assertFalse(api.request(item, buttons, PageAction.MODE, false))
-            assertTrue(api.request(item, buttons, PageAction.QUEUE, false))
-            assertEquals(listOf("queue"), other.get().calls)
+            assertTrue(buttons.canChangeMode)
+            assertFalse(buttons.canFavorite || buttons.canComment)
+            assertTrue(api.request(item, buttons, PageAction.MODE, false))
+            assertEquals(listOf("cycle"), other.get().calls)
+            // The cycle moved the store, so the queue click must re-read the deck first.
+            val fresh = checkNotNull(api.read(item))
+            assertTrue(api.request(item, fresh, PageAction.QUEUE, false))
+            assertEquals(listOf("cycle", "queue"), other.get().calls)
+        } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun likeClickEntryIsUsedWhenSourceEnumEntryIsGone() {
+        val other = Robolectric.buildActivity(StarOnly::class.java).setup()
+        try {
+            val api = HostPlayerButtons(other.get())
+            val buttons = checkNotNull(api.read(item))
+            assertTrue(buttons.canFavorite)
+            assertTrue(api.request(item, buttons, PageAction.FAVORITE, false))
+            assertEquals(listOf("star:click"), other.get().calls)
+        } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun modeCycleUsesLaterBuildEntryWhenEarlierOneIsGone() {
+        val other = Robolectric.buildActivity(ModeOnly::class.java).setup()
+        try {
+            val api = HostPlayerButtons(other.get())
+            val buttons = checkNotNull(api.read(item))
+            assertTrue(buttons.canChangeMode)
+            assertTrue(api.request(item, buttons, PageAction.MODE, false))
+            assertEquals(listOf("v3"), other.get().calls)
         } finally { other.pause().stop().destroy() }
     }
 
@@ -389,12 +438,12 @@ class HostPlayerButtonsTest {
         assertTrue(reader.request(item, empty, PageAction.MODE, false))
         assertEquals(listOf("queue", "cycle", "hint"), calls)
         val unsynced = item.copy(sample = item.sample.copy(media = item.sample.media!!.copy(songId = null)))
-        assertEquals(empty, reader.read(unsynced))
+        assertEquals(empty.copy(mode = PlayMode.SHUFFLE, canOpenShuffleSettings = true), reader.read(unsynced))
         activity.page.musicInfoState.musicId = 17
         assertNull(reader.read(item))
         activity.currentMusic = activity.song
         activity.page.musicInfoState.musicId = 53
-        assertEquals(full, state())
+        assertEquals(full.copy(mode = PlayMode.SHUFFLE, canOpenShuffleSettings = true), state())
         assertFalse(reader.request(item, empty, PageAction.MODE, false))
     }
 
@@ -470,7 +519,21 @@ class HostPlayerButtonsTest {
         surface.update(item.copy(selection = key.copy(occurrence = 3)))
         old()
         surface.update(null)
-        old()
+        assertTrue(root.isShown)
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun sessionLossCancelsACommentDispatchedFromAnAttachedControl() {
+        // Compose 1.12 reads the click sound from the attached node. Start the real gesture
+        // while it is attached, then deliver the pending result after the page is removed.
+        val nodes = mount()
+        val pending = CompletableDeferred<Boolean>()
+        var verifying = false
+        verify = { verifying = true; pending.await() }
+        nodes.action("评论")()
+        assertTrue(verifying)
+        surface.update(null)
+        pending.complete(true)
         assertTrue(root.isShown)
         assertTrue(calls.isEmpty())
     }

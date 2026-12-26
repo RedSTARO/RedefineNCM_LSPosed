@@ -20,6 +20,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -32,31 +33,34 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w375dp-h812dp-port-mdpi")
 class HostSurfaceTest {
+    @Before fun hostIds() {
+        applyHostIdFixtures()
+    }
+
     @Test fun disabledPlayerAndUnrelatedReactScreensLeaveNoOverlay() {
         val owner = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true)
         val activity = owner.get()
         val parent = activity.window.decorView as FrameLayout
         val before = parent.childCount
-        fun checkLayers(kind: SurfaceKind, expected: Int) {
+        fun checkLayers() {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-            val surface = HostSurface(activity, kind, activity.resources, Route(), scope,
+            val surface = HostSurface(activity, activity.resources, Route(), scope,
                 LyricsRepository { _, _ -> error("No external requests") },
                 { throw it })
             try {
                 surface.start()
                 surface.update(null)
-                assertEquals(before + expected, parent.childCount)
+                assertEquals(before, parent.childCount)
                 owner.windowFocusChanged(false)
                 assertEquals(before, parent.childCount)
                 owner.windowFocusChanged(true)
-                assertEquals(before + expected, parent.childCount)
+                assertEquals(before, parent.childCount)
             } finally { surface.close() }
             assertEquals(before, parent.childCount)
         }
         try {
             Options(player = false).save(activity)
-            checkLayers(SurfaceKind.PLAYER, 0)
-            checkLayers(SurfaceKind.SETTINGS, 0)
+            checkLayers()
         } finally { owner.pause().stop().destroy() }
     }
 
@@ -92,7 +96,7 @@ class HostSurfaceTest {
         val host = shadowOf(session.controller)
         val route = Route().apply { expanded = true }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val surface = HostSurface(activity, SurfaceKind.PLAYER, activity.resources, route, scope,
+        val surface = HostSurface(activity, activity.resources, route, scope,
             LyricsRepository { _, _ -> error("No external requests") },
             { throw it })
         val connection = PlaybackConnection(surface::update)
@@ -106,7 +110,8 @@ class HostSurfaceTest {
             surface.start()
             connection.attach(AndroidPlaybackPort(session.controller, true))
             assertFalse(ShadowDialog.getLatestDialog()?.isShowing == true)
-            assertTrue(root.isShown)
+            // The native player is hidden before its first draw, never mid-entrance.
+            assertEquals(View.INVISIBLE, root.visibility)
             owner.windowFocusChanged(true)
             shadowOf(Looper.getMainLooper()).idle()
             val slot = content.getChildAt(0)
@@ -133,6 +138,33 @@ class HostSurfaceTest {
             session.release()
             owner.pause().stop().destroy()
         }
+    }
+
+    @Test fun preHiddenNativePlayerIsRestoredWhenTheReplacementNeverMounts() {
+        val owner = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(false)
+        val activity = owner.get()
+        val root = RelativeLayout(activity).apply {
+            id = 0x7f0929e9
+            addView(RelativeLayout(activity).apply { id = 0x7f092a36 })
+        }
+        activity.setContentView(root)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val surface = HostSurface(activity, activity.resources, Route(), scope,
+            LyricsRepository { _, _ -> error("No external requests") }, { throw it })
+        try {
+            surface.start()
+            // Without window focus the mount stays pending; the native player is already
+            // hidden so the entrance animation cannot flash it.
+            assertEquals(View.INVISIBLE, root.visibility)
+            owner.windowFocusChanged(false)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, (activity.findViewById<FrameLayout>(android.R.id.content)).childCount)
+        } finally {
+            surface.close()
+        }
+        assertEquals(View.VISIBLE, root.visibility)
+        assertTrue(root.isShown)
+        owner.pause().stop().destroy()
     }
 
     @Test fun androidParserProjectsTtmlOnWorkerWithoutHostXmlServices() = runBlocking {

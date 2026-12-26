@@ -4,11 +4,11 @@
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/LandscapeNowPlaying.kt
  * Modified 2026-12-15 for LSPosed: bind session controls and omit unsupported service and volume actions.
  * Modified 2026-12-16: expose native playback actions on the deck and lyric footer.
+ * Modified 2026-12-26: expose the native player directly, without a settings menu.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -26,10 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -43,9 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -214,44 +209,12 @@ internal fun LandscapeTrackControls(
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (thumbnail != null) Box(Modifier.padding(end = 12.dp)) { thumbnail() }
         title(scale, Modifier.weight(1f))
-        LandscapeTrackMenu(state, player::openSettings, onOpenOriginal)
+        if (onOpenOriginal != null) {
+            LandscapeIconButton(AppIcons.OpenInNew, strings.openOriginal, onOpenOriginal, true, 24.dp, SecondaryWhite)
+        }
     }
     key(state.media?.id) { LandscapePlaybackProgress(state, onSeek) }
     LandscapeTransport(state, scale, short, player, onOpenOriginal.takeIf { player.waitingForSession })
-}
-
-@Composable
-private fun LandscapeTrackMenu(
-    state: NowPlayingUiState,
-    onSettings: () -> Unit,
-    onOpenOriginal: (() -> Unit)?,
-) {
-    var expanded by remember(state.media?.id) { mutableStateOf(false) }
-    Box {
-        IconButton(
-            onClick = { expanded = true },
-            modifier = Modifier.size(PlayerButtonSize),
-            colors = landscapeButtonColors(SecondaryWhite),
-        ) {
-            Box(Modifier.size(28.dp).background(PlayerWhite.copy(alpha = 0.12f), CircleShape), contentAlignment = Alignment.Center) {
-                Icon(LandscapePlayerIcons.More, strings.moreActions, Modifier.size(16.dp))
-            }
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(strings.settings) },
-                leadingIcon = { Icon(AppIcons.Settings, null) },
-                onClick = { expanded = false; onSettings() },
-            )
-            if (onOpenOriginal != null) {
-                DropdownMenuItem(
-                    text = { Text(strings.openOriginal) },
-                    leadingIcon = { Icon(AppIcons.OpenInNew, null) },
-                    onClick = { expanded = false; onOpenOriginal() },
-                )
-            }
-        }
-    }
 }
 
 @Composable

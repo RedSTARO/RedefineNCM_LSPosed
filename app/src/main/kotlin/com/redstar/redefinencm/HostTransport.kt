@@ -2,30 +2,47 @@ package com.redstar.redefinencm
 
 import android.app.Activity
 import android.widget.SeekBar
+import android.util.Log
 import androidx.annotation.MainThread
 import com.redstar.redefinencm.playback.Action
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
-/** 9.6.43 playback-page business methods. The caller verifies the foreground page and selection.
+/** Host playback-page business methods. The caller verifies the foreground page and selection.
  * Cache signatures only: the player service and the seek bar can both change on the same page. */
 internal class HostTransport(private val activity: Activity) {
     private val host = activity.javaClass
-    private val toggle = command("tb") // PlayerActivity.tb -> f9.sb (PLAY check / PAUSE)
-    private val previous = command("c6") // -> Gi, including canGoPrevious and listen-together checks
-    private val next = command("o3") // -> f9.La, including passOperationCheck
+    // Obfuscated command names move between builds; keep the current or previous name.
+    private val toggle = attempt { command("tb") ?: command("lb") } // PLAY check / PAUSE
+    private val previous = attempt { command("c6") ?: command("ei") } // including canGoPrevious checks
+    // Fa only logs the click in later builds; Da owns the operation check and the
+    // service message, so it stays the command and Fa stays unusable.
+    private val next = attempt { command("o3") ?: command("Da") } // including passOperationCheck
     private val player = attempt { PlayerApi(checkNotNull(host.classLoader)) }
     private val progress = attempt {
-        host.getMethod("hg").takeIf {
-            !Modifier.isStatic(it.modifiers) && SeekBar::class.java.isAssignableFrom(it.returnType)
-        }
+        listOf("hg", "Ff").mapNotNull { name ->
+            runCatching { host.getMethod(name) }.getOrNull()?.takeIf {
+                !Modifier.isStatic(it.modifiers) && SeekBar::class.java.isAssignableFrom(it.returnType)
+            }
+        }.firstOrNull()
     }
     private val seek = attempt {
-        host.getDeclaredMethod("qb", SeekBar::class.java).takeIf { it.isCommand() }?.apply { isAccessible = true }
+        (runCatching { host.getDeclaredMethod("qb", SeekBar::class.java) }.getOrNull()
+            ?: runCatching { host.getDeclaredMethod("jb", SeekBar::class.java) }.getOrNull())
+            ?.takeIf { it.isCommand() }?.apply { isAccessible = true }
     }
 
     private fun Method.isCommand() = !Modifier.isStatic(modifiers) && returnType == Void.TYPE
-    private fun command(name: String) = attempt { host.getMethod(name).takeIf { it.isCommand() } }
+
+    // Later builds protect the play controls; a public lookup alone misses them.
+    private fun command(name: String): Method? = attempt {
+        generateSequence<Class<*>>(host) { it.superclass }
+            .flatMap { type -> sequenceOf(
+                runCatching { type.getMethod(name) }.getOrNull(),
+                runCatching { type.getDeclaredMethod(name) }.getOrNull()) }
+            .filterNotNull()
+            .firstOrNull { it.isCommand() }?.also { it.isAccessible = true }
+    }
 
     // Read the exact same state that sb() branches on, not a view tag or a stale UI snapshot.
     private fun toggleAction(): Action? = attempt {
@@ -55,7 +72,9 @@ internal class HostTransport(private val activity: Activity) {
             val current = host.getMethod("getCurrentMusic")
             val song = current.invoke(activity) ?: return@attempt
             if (current.returnType.getMethod("getFilterMusicId").invoke(song) != songId) return@attempt
-            val label = host.superclass!!.getDeclaredMethod("ka", Integer.TYPE).apply { isAccessible = true }
+            val label = listOf("ka", "z9").mapNotNull { name ->
+                runCatching { host.superclass!!.getDeclaredMethod(name, Integer.TYPE) }.getOrNull()
+            }.firstOrNull()?.apply { isAccessible = true } ?: return@attempt
             bar.progress = position.toInt()
             label.invoke(activity, bar.progress)
         }
@@ -88,7 +107,9 @@ internal class HostTransport(private val activity: Activity) {
                     Action.PREVIOUS -> previous
                     Action.NEXT -> next
                     Action.SEEK -> null
-                } ?: return@attempt false
+                }
+                Log.d(TAG, "submit ${action} via ${method?.name ?: "unresolved"}")
+                if (method == null) return@attempt false
                 method.invoke(activity)
             }
             true
@@ -96,13 +117,22 @@ internal class HostTransport(private val activity: Activity) {
     }
 
     private class PlayerApi(loader: ClassLoader) {
-        private val provider = loader.loadClass("vi0.s")
-        private val instance = provider.getField("a").apply {
-            require(Modifier.isStatic(modifiers) && type == provider)
-        }
-        private val current = provider.getMethod("d").apply {
-            require(!Modifier.isStatic(modifiers) && returnType.name == "vi0.h")
-        }
+        // The player-state singleton moved between obfuscated packages; identify it by the
+        // static self field and the instance state getter, not by one package name.
+        private val provider = listOf("vi0.s", "ji0.s").firstNotNullOfOrNull { name ->
+            runCatching { loader.loadClass(name) }.getOrNull()?.takeIf { type ->
+                val field = type.getDeclaredField("a")
+                Modifier.isStatic(field.modifiers) && field.type == type &&
+                    runCatching {
+                        val getter = type.getMethod("d")
+                        !Modifier.isStatic(getter.modifiers) &&
+                            getter.returnType.getMethod("isPaused").returnType == Boolean::class.javaPrimitiveType!! &&
+                            getter.returnType.getMethod("getDurationMs").returnType == Int::class.javaPrimitiveType!!
+                    }.getOrDefault(false)
+            }
+        } ?: error("No player state provider")
+        private val instance = provider.getField("a")
+        private val current = provider.getMethod("d")
         private val paused = getter("isPaused", Boolean::class.javaPrimitiveType!!)
         private val duration = getter("getDurationMs", Int::class.javaPrimitiveType!!)
 

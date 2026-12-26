@@ -157,7 +157,7 @@ internal class MineParts(
 }
 
 internal fun ViewGroup.mineRootScroll(): ViewGroup? {
-    val content = direct(0x7f09304b)?.direct(0x7f09303f) ?: return null
+    val content = direct(RN_ROOT_VIEW)?.direct(RN_CONTENT) ?: return null
     var group = content.group(0) ?: return null
     // Only follow the single-child root chain, never descend into the playlists.
     repeat(9) {

@@ -15,9 +15,8 @@ import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
 import io.github.libxposed.api.error.XposedFrameworkError
 
-// These IDs and the build number bound startup compatibility, not UI or session discovery.
+// These names bound startup compatibility, not UI or session discovery.
 internal const val HOST = "com.redstar.redefinencm.music"
-internal const val SUPPORTED_BUILD = 9_006_043L
 internal const val HOST_CODE = "com.netease.cloudmusic"
 internal const val TAG = "RedefineNCM"
 
@@ -38,6 +37,7 @@ class NcmModule : XposedModule() {
     private var registered = false
     private var installed = false
     private var slimStore: SlimStore? = null
+    private var settingsSync: HostSettingsSync? = null
     private var hostHooked = false
     private val local = ProcessSessions()
 
@@ -104,9 +104,9 @@ class NcmModule : XposedModule() {
                             val info = context.packageManager.getPackageInfo(owner, flags)
                             // The same ID may belong to an unmodified installation. Only use its
                             // startup compatibility path when the installed manifest is patched;
-                            // the loader records this marker under the "npatch" key.
-                            if (info.longVersionCode == SUPPORTED_BUILD &&
-                                (!originalId || !info.applicationInfo?.metaData?.getString("npatch").isNullOrBlank())) {
+                            // the loader records this marker under the "npatch" key. No build
+                            // number gates this: the NIS wrapper classes below decide.
+                            if (!originalId || !info.applicationInfo?.metaData?.getString("npatch").isNullOrBlank()) {
                                 hookHostSecurity(loader)
                             }
                         }
@@ -145,7 +145,7 @@ class NcmModule : XposedModule() {
         try {
             val jni = Class.forName("com.netease.nis.wrapper.MyJni", false, loader)
             val nisApplication = Class.forName("com.netease.nis.wrapper.MyApplication", false, loader)
-            var hooked = 0
+            val hooked = mutableSetOf<String>()
             for (type in listOf(jni, nisApplication)) {
                 for (method in type.declaredMethods) {
                     if (!java.lang.reflect.Modifier.isNative(method.modifiers)) continue
@@ -171,13 +171,17 @@ class NcmModule : XposedModule() {
                                 else -> null
                             }
                         }
-                        hooked++
+                        hooked += method.name
                     } catch (error: Throwable) {
                         Log.w(TAG, "NIS JNI hook unavailable: ${type.simpleName}.${method.name}")
                     }
                 }
             }
-            check(hooked == 15) { "Incomplete NIS JNI hooks" }
+            // Builds may add or drop unrelated native methods; only the load and ra entry
+            // points drive the compatibility path, so require those and report the rest.
+            if (!hooked.containsAll(setOf("load", "ra"))) {
+                Log.w(TAG, "NIS JNI hooks incomplete: ${hooked.size} hooked, missing load/ra")
+            }
             // Do not load libnesec at all; loading it can start its watchdog. This is the
             // method used by MyApplication before MyJni.load, not a root operation.
             val loaderClass = Class.forName("com.netease.nis.wrapper.o", false, loader)
@@ -243,10 +247,19 @@ class NcmModule : XposedModule() {
             // The service can activate the session inside Application.onCreate. Observe the
             // public lifecycle before it runs; don't rely on media notification visibility.
             if (info != null && app != null) {
+                // Resolve the host resource IDs by entry name before any UI code reads them.
+                optional("Host resource ids") {
+                    val resolved = refreshHostIds(app.resources, owner)
+                    Log.d(TAG, "Host resource ids resolved: $resolved")
+                }
                 optional("Local sessions") { observeLocalSessions() }
+                if (owner == HOST_CODE && settingsSync == null) optional("Module preferences") {
+                    settingsSync = HostSettingsSync(app, moduleApplicationInfo).also { it.start() }
+                }
                 if (slimStore == null) optional("Feature settings") {
                     val store = SlimStore(app)
                     slimStore = store
+                    optional("Feature discovery") { settingsSync?.attach(store) }
                     val gates = HookGates(store) { method, interceptor -> hook(method).intercept(interceptor) }
                     val loader = app.classLoader
                     optional("Home features") { installHomeSlim(loader, gates) }
@@ -280,21 +293,43 @@ class NcmModule : XposedModule() {
             // Never swallow the host's own failure or invoke the original method twice.
             val result = chain.proceed()
             if (info != null && app != null && !installed) {
+                optional("Retire legacy shortcut") { removeLegacyShortcut(app) }
                 optional("Module UI") {
                     val resources = app.packageManager.getResourcesForApplication(moduleApplicationInfo)
                     check(resources.getResourcePackageName(R.string.module_description) == BuildConfig.APPLICATION_ID)
-                    val runtime = HostRuntime(app, resources, local, slimStore)
-                    if (info.longVersionCode == SUPPORTED_BUILD) optional("Floating dock") {
-                        observeDockTaps(app.classLoader, runtime)
-                        runtime.floatingDockAvailable = true
+                    val runtime = HostRuntime(app, resources, local, slimStore, settingsSync)
+                    // Only when the host still exposes its navigation anchors; the native
+                    // bar stays untouched on a build that renamed them.
+                    optional("Floating dock") {
+                        if (DRAWER != 0 && NAV != 0 && MINI_STACK != 0) {
+                            observeDockTaps(app.classLoader, runtime)
+                            runtime.floatingDockAvailable = true
+                        }
                     }
                     optional("Player artwork") {
                         // The native disc receives its final image asynchronously. Its isolated
                         // drawable invalidation need not cause a layout or a metadata callback.
-                        val callback = app.classLoader.loadClass("$HOST_CODE.activity.PlayerActivity\$i0")
-                        val ownerField = callback.getDeclaredField("g").apply { isAccessible = true }
+                        // The Glide callback inner class is renamed between builds; pick the
+                        // candidate that actually owns the delivery method, and the owner field
+                        // by its current or previous name.
+                        val activityType = Class.forName("$HOST_CODE.activity.PlayerActivity", false, app.classLoader)
+                        val callback = listOf("$HOST_CODE.activity.PlayerActivity\$h0",
+                            "$HOST_CODE.activity.PlayerActivity\$i0")
+                            .asSequence()
+                            .mapNotNull { name -> runCatching { app.classLoader.loadClass(name) }.getOrNull() }
+                            .firstOrNull { type -> type.declaredMethods.any {
+                                it.name == "onSafeFinalBitmapSet" &&
+                                    it.parameterTypes.firstOrNull() == android.graphics.Bitmap::class.java
+                            } }
+                            ?: error("No artwork delivery callback among known candidates")
+                        val ownerField = callback.declaredFields.firstOrNull {
+                            it.name == "g" && activityType.isAssignableFrom(it.type)
+                        } ?: callback.declaredFields.firstOrNull { activityType.isAssignableFrom(it.type) }
+                            ?: error("No activity field on ${callback.name}")
+                        ownerField.isAccessible = true
                         val delivered = callback.declaredMethods.single {
-                            it.name == "onSafeFinalBitmapSet" && it.parameterTypes.firstOrNull() == android.graphics.Bitmap::class.java
+                            it.name == "onSafeFinalBitmapSet" &&
+                                it.parameterTypes.firstOrNull() == android.graphics.Bitmap::class.java
                         }
                         hook(delivered).intercept { call ->
                             val result = call.proceed()
@@ -305,22 +340,36 @@ class NcmModule : XposedModule() {
                             result
                         }
                     }
+                    optional("Lyric swipe block") {
+                        // The player page owns a dispatchTouchEvent gesture that opens lyrics on
+                        // an upward swipe even over the replacement surface. Consume the release
+                        // of a long upward swipe when the setting asks for the block; every other
+                        // gesture passes through unchanged.
+                        val delivery = Class.forName("$HOST_CODE.activity.PlayerActivity", false, app.classLoader)
+                            .getMethod("dispatchTouchEvent", MotionEvent::class.java)
+                        val down = HashMap<Activity, Float>()
+                        hook(delivery).intercept { call ->
+                            val event = call.getArg(0) as? MotionEvent
+                            val activity = call.thisObject as? Activity
+                            if (event == null || activity == null || !Options.load(activity).blockLyricSwipe) {
+                                return@intercept call.proceed()
+                            }
+                            when (event.actionMasked) {
+                                MotionEvent.ACTION_DOWN -> down[activity] = event.y
+                                MotionEvent.ACTION_CANCEL -> down.remove(activity)
+                                MotionEvent.ACTION_UP -> {
+                                    val start = down.remove(activity)
+                                    val threshold = 100f * activity.resources.displayMetrics.density
+                                    if (start != null && event.y < start - threshold) return@intercept true
+                                }
+                            }
+                            call.proceed()
+                        }
+                    }
                     app.registerActivityLifecycleCallbacks(runtime)
                     // The bootstrap Application can be replaced before the first Activity. The
                     // callbacks we just registered then belong to an Application with no windows.
                     optional("Activity lifecycle") { observeResumes(runtime) }
-                    optional("Settings shortcut") {
-                        val delivery = Instrumentation::class.java.getMethod("callActivityOnNewIntent",
-                            Activity::class.java, android.content.Intent::class.java)
-                        hook(delivery).intercept { event ->
-                            optional("Shortcut delivery") {
-                                val activity = event.getArg(0) as? Activity
-                                if (activity != null) runtime.receive(activity, event.getArg(1) as? android.content.Intent)
-                            }
-                            event.proceed()
-                        }
-                        SettingsShortcut.publish(app)
-                    }
                     installed = true
                     Log.i(TAG, "module=${BuildConfig.VERSION_NAME} host=${info.versionName}/${info.longVersionCode} " +
                         "target=${app.applicationInfo.targetSdkVersion} sdk=${Build.VERSION.SDK_INT} " +

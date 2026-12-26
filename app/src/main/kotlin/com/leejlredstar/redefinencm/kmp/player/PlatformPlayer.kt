@@ -15,7 +15,6 @@ internal class PlatformPlayer(
     val lyrics: LyricsState,
     val motion: Boolean,
     val showLyrics: Boolean,
-    private val onSettings: () -> Unit,
     private val onOriginal: (() -> Unit)?,
     private val onRetry: () -> Unit,
     buttons: PageButtons?,
@@ -59,7 +58,6 @@ internal class PlatformPlayer(
     fun seekToPrevious() = send(Action.PREVIOUS)
     fun seekToNext() = send(Action.NEXT)
     fun seekTo(position: Long) = send(Action.SEEK, position)
-    fun openSettings() = onSettings()
     fun openOriginal() { onOriginal?.invoke() }
     fun retry() = onRetry()
 
@@ -79,7 +77,6 @@ internal fun rememberHostPlayer(
     lyrics: LyricsState = LyricsState.Missing,
     motion: Boolean = true,
     showLyrics: Boolean = false,
-    onSettings: () -> Unit = {},
     onOriginal: (() -> Unit)? = null,
     onRetry: () -> Unit = {},
     buttons: PageButtons? = null,
@@ -87,10 +84,10 @@ internal fun rememberHostPlayer(
 ): PlatformPlayer {
     val latest by rememberUpdatedState(snapshot)
     val submit by rememberUpdatedState(onAction)
-    return remember(snapshot, artwork, position, lyrics, motion, showLyrics, onSettings, onOriginal, onRetry,
+    return remember(snapshot, artwork, position, lyrics, motion, showLyrics, onOriginal, onRetry,
         buttons, onPageAction) {
         PlatformPlayer(snapshot, artwork?.takeUnless { it.isRecycled }, position, lyrics, motion, showLyrics,
-            onSettings, onOriginal, { if (snapshot.selection == latest.selection) onRetry() }, buttons, { action ->
+            onOriginal, { if (snapshot.selection == latest.selection) onRetry() }, buttons, { action ->
                 if (snapshot.selection == latest.selection) onPageAction(action)
             }) { selection, action, target ->
             if (selection == latest.selection && latest.accepts(action, target)) submit(selection, action, target)

@@ -52,6 +52,19 @@ class HostPresentationTest {
         fun w() = timer
     }
 
+    // A later build renames the client utility and its accessors; the same shapes must resolve.
+    object RenamedClient {
+        var song: Song? = null
+        var at = 0
+        var playing = false
+        var timer = Timer()
+        @JvmStatic fun q7() = this
+        fun j6() = song
+        fun getCurrentTime() = at
+        fun isPlaying() = playing
+        fun w() = timer
+    }
+
     class LyricClock {
         @Suppress("ClassName") // The native listener is j$a.
         interface a {
@@ -77,6 +90,12 @@ class HostPresentationTest {
         val flipper by lazy { ViewFlipper(this).apply { addView(FrameLayout(context).apply { addView(disc) }) } }
         var reads = 0
         fun D4(): ViewFlipper { reads++; return flipper }
+    }
+
+    class RenamedPlayer : Activity() {
+        val disc by lazy { Disc(this) }
+        val flipper by lazy { ViewFlipper(this).apply { addView(FrameLayout(context).apply { addView(disc) }) } }
+        fun h4(): ViewFlipper = flipper
     }
 
     private lateinit var player: Player
@@ -172,6 +191,42 @@ class HostPresentationTest {
         connection.close()
         callback.onLrcTimerUpdate(6_000, 52L, sampledAt + 80)
         assertEquals(listOf(Triple(5_000L, sampledAt, 1.25f)), events)
+    }
+
+    @Test fun keylessLyricDeliveryStillAdvancesTheTimeline() {
+        RenamedClient.song = null
+        RenamedClient.playing = true
+        val reader = HostPresentation(player, Service::class.java, RenamedClient::class.java, LyricClock::class.java)
+        val events = mutableListOf<Triple<Long, Long, Float>>()
+        val connection = checkNotNull(reader.observeLyricClock(52L) { ms, at, speed ->
+            events += Triple(ms, at, speed)
+        })
+        val callback = LyricClock.clock.listeners.keys.single()
+        val sampledAt = SystemClock.uptimeMillis()
+        callback.onLrcTimerUpdate(4_500, sampledAt)
+        assertEquals(listOf(Triple(4_500L, sampledAt, 1.25f)), events)
+        connection.close()
+    }
+
+    @Test fun renamedClientStillSuppliesUiMatchAndPosition() {
+        RenamedClient.song = Song()
+        RenamedClient.at = 9_001
+        RenamedClient.playing = true
+        val reader = HostPresentation(player, Service::class.java, RenamedClient::class.java, LyricClock::class.java)
+        assertEquals(9_001L, reader.positionMs(52))
+        assertEquals(true, reader.read()?.playing)
+        assertEquals(9_001L, reader.positionMs(52))
+    }
+
+    @Test fun renamedDiscAccessorStillReadsOnlyDeliveredBitmap() {
+        val other = Robolectric.buildActivity(RenamedPlayer::class.java).setup().get()
+        RenamedClient.song = Song()
+        val reader = HostPresentation(other, Service::class.java, RenamedClient::class.java, LyricClock::class.java)
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        other.disc.hierarchy.actualImageDrawable = BitmapDrawable(other.resources, bitmap)
+        assertNull(reader.read()?.artwork)
+        other.disc.tag = "album-52"
+        assertSame(bitmap, reader.read()?.artwork)
     }
 
     @Test fun nativeLyricTicksAdvanceWithNoUiClockAndRejectStaleSamples() {

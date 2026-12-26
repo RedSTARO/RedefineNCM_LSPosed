@@ -1,18 +1,10 @@
 package com.redstar.redefinencm
 
-import android.app.Activity
-import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import com.redstar.redefinencm.ui.ModuleSettings
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Proxy
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -157,26 +149,18 @@ class SlimGatesTest {
         assertEquals(1, calls)
     }
 
-    @Test fun settingsRowHasASingleSwitchAndUpdatesTheActualGate() {
-        val owner = Robolectric.buildActivity(Activity::class.java).setup().windowFocusChanged(true)
-        val activity = owner.get()
-        store.record("home.live", "首页", "直播推荐", "模块：LIVE")
-        val layer = ModuleLayer(activity, activity.resources) { throw it }
-        try {
-            layer.render { ModuleSettings(Options(), {}, {}, null, slim = store, showSlim = true) }
-            activity.setContentView(layer.view)
-            val compose = layer.view
-            fun size(px: Int) = android.view.View.MeasureSpec.makeMeasureSpec(px, android.view.View.MeasureSpec.EXACTLY)
-            compose.measure(size(390), size(844))
-            compose.layout(0, 0, 390, 844)
-            val tree = (compose.getChildAt(0) as RootForTest).semanticsOwner.rootSemanticsNode
-            fun nodes(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::nodes)
-            val row = nodes(tree).single { node ->
-                node.config.getOrNull(SemanticsProperties.ToggleableState) != null &&
-                    node.config.getOrNull(SemanticsProperties.Text)?.any { "心动" in it.text } == true
-            }
-            assertTrue(row.config[SemanticsActions.OnClick].action!!.invoke())
-            assertTrue(gates.off(1))
-        } finally { layer.close(); owner.pause().stop().destroy() }
+    @Test fun reloadUpdatesBothLevelsWithoutForgettingProcessHits() {
+        fun hit() = gates.blocked("home.live", "首页", "直播推荐", "模块：LIVE")
+        assertFalse(hit())
+        SlimStore.preferences(context).edit().putBoolean("off:choice.01", true)
+            .putBoolean("off:home.live", true).apply()
+        store.reload()
+        assertTrue(store.entries.value.single().seen)
+        assertTrue(gates.off(1))
+        assertTrue(hit())
+        SlimStore.preferences(context).edit().remove("off:choice.01").remove("off:home.live").apply()
+        store.reload()
+        assertFalse(gates.off(1))
+        assertFalse(hit())
     }
 }

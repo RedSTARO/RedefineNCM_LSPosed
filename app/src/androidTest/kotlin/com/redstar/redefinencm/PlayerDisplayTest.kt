@@ -1,6 +1,9 @@
 package com.redstar.redefinencm
 
 import android.app.Presentation
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -26,19 +29,20 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.test.platform.app.InstrumentationRegistry
+import com.leejlredstar.redefinencm.kmp.ui.theme.RedefineNCMTheme
 import com.redstar.redefinencm.lyrics.LyricsRepository
 import com.redstar.redefinencm.lyrics.LyricsState
 import com.redstar.redefinencm.playback.*
-import com.redstar.redefinencm.ui.ModuleTheme
-import com.redstar.redefinencm.ui.ModuleSettings
 import com.redstar.redefinencm.ui.PlayerScreen
-import org.json.JSONArray
-import org.json.JSONObject
+import com.redstar.settings.LAUNCHER
+import com.redstar.settings.ModuleActivity
+import com.redstar.settings.request
 import java.io.File
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** Private, own-content-only display. Never mirror the phone or alter the user's rotation lock. */
@@ -58,12 +62,68 @@ class PlayerDisplayTest {
 
     @Test fun portraitDeckAndLyricsShareFourSongActions() = checkPlayer(390, 844)
 
-    @Test fun slimEntryFiltersOnlyChosenCardAndRestoresAfterBack() = checkPlayer(390, 844, true)
+    @Test fun standaloneModuleResolvesBothRoutesAndReadsPlayerAndTabSettings() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val pm = app.packageManager
+        val pkg = app.packageName
+        val settings = ModuleActivity::class.java.name
+        val manager = Intent("com.redstar.lsposed.action.MODULE_SETTINGS").setPackage(pkg)
+        val lsposed = Intent(Intent.ACTION_MAIN).setPackage(pkg).addCategory("de.robv.android.xposed.category.MODULE_SETTINGS")
+        for (intent in listOf(manager, lsposed)) {
+            val activity = requireNotNull(pm.queryIntentActivities(intent, PackageManager.GET_META_DATA).single().activityInfo)
+            assertEquals(settings, activity.name)
+            assertTrue(activity.exported)
+            assertEquals(1, requireNotNull(activity.metaData).getInt("com.redstar.lsposed.API"))
+        }
+        val alias = ComponentName(pkg, "$pkg.RedStarLauncher")
+        assertEquals(settings, pm.getActivityInfo(alias, PackageManager.MATCH_DISABLED_COMPONENTS).targetActivity)
+        val launcher = Intent(Intent.ACTION_MAIN).setPackage(pkg).addCategory(Intent.CATEGORY_LAUNCHER)
+        val visible = pm.queryIntentActivities(launcher, 0).any { it.activityInfo?.name == alias.className }
+        // Read the same provider as the standalone activity; leave real switches and the alias untouched.
+        val rows = request(app, pkg).rows.associateBy { it.key }
+        assertEquals(visible.toString(), rows.getValue(LAUNCHER).value)
+        for (key in listOf("player", "lyrics", "motion")) assertEquals("toggle", rows.getValue(key).type)
+        val mode = rows.getValue("tabs.mode")
+        assertEquals("choice", mode.type)
+        assertEquals(setOf("allow", "deny"), mode.options.map { it.first }.toSet())
+    }
 
-    private fun checkPlayer(width: Int, height: Int, slimTest: Boolean = false) {
+    /** Opt in on a dedicated device with the signed client installed and LSPosed configured.
+     * The operator starts the client normally. Never launch it, change options or play audio here. */
+    @Test fun officialHostAcknowledgesTheSettingsPage() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("checkHost") == "true")
+        val runner = InstrumentationRegistry.getInstrumentation()
+        val app = runner.targetContext
+        val hostUid = app.packageManager.getPackageUid(HOST_CODE, 0)
+        val page = request(app, app.packageName)
+        assertEquals("No read grant: ${page.status}", PackageManager.PERMISSION_GRANTED,
+            app.checkUriPermission(settingsUri, -1, hostUid, READ_SETTINGS))
+        assertEquals(PackageManager.PERMISSION_DENIED, app.checkUriPermission(settingsUri, -1,
+            hostUid, Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+        val prefs = app.getSharedPreferences("ncm.sync", android.content.Context.MODE_PRIVATE)
+        val snapshot = SettingsSnapshot(app)
+        val received = java.util.concurrent.CountDownLatch(1)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "received" && snapshot.received == snapshot.revision) received.countDown()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            if (snapshot.received != snapshot.revision) {
+                runner.sendStatus(1, android.os.Bundle().apply { putString("stream", "Ready for official host launch\n") })
+                assertTrue("Waiting for a host report", received.await(35, TimeUnit.SECONDS))
+            }
+            assertEquals("网易云已读取设置", request(app, app.packageName).status)
+            // Instrumentation stops the provider process immediately after the last assertion.
+            // Drain pending apply() writes without changing any preferences before it does so.
+            assertTrue(prefs.edit().commit())
+        } finally {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+    }
+
+    private fun checkPlayer(width: Int, height: Int) {
         val portrait = height > width
         val expanded = mutableStateOf(false)
-        val settings = LinkedBlockingQueue<Boolean>()
         val nativeRequested = LinkedBlockingQueue<Boolean>()
         val artwork = Bitmap.createBitmap(480, 480, Bitmap.Config.ARGB_8888).also {
             val canvas = Canvas(it)
@@ -80,30 +140,6 @@ class PlayerDisplayTest {
         }
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = instrumentation.targetContext
-        val isolated = object : android.content.ContextWrapper(app) {
-            override fun getSharedPreferences(name: String, mode: Int) =
-                super.getSharedPreferences("device-test-$name", mode)
-        }
-        val slim = if (slimTest) SlimStore(isolated) else null
-        val opened = mutableStateOf(false)
-        val editing = mutableStateOf(false)
-        val navigation = listOf(BottomTab("main", "首页"), BottomTab("look", "直播"), BottomTab("mine", "我的"))
-        slim?.bottomTabs?.apply {
-            reset()
-            filter(navigation) { it as BottomTab }
-        }
-        fun cards(store: SlimStore): Int {
-            val gates = object : SlimGates {
-                override fun blocked(id: String, group: String, title: String, evidence: String) =
-                    store.record(id, group, title, evidence)
-            }
-            val data = JSONArray().put(JSONObject().put("showType", "custom").put("blockName", "精选直播推荐"))
-                .put(JSONObject().put("showType", "HOMEPAGE_SLIDE_PLAYLIST"))
-            val result = filteredHomeArgs(listOf(data, true), gates)?.first() as? JSONArray ?: data
-            assertEquals("HOMEPAGE_SLIDE_PLAYLIST", result.getJSONObject(result.length()-1).getString("showType"))
-            return result.length()
-        }
-        if (slim != null) { slim.reset(); assertEquals(2, cards(slim)) }
         val selection = Selection(1, 1, "test")
         val sample = Sample(Media("test", "Night Crossing", "Northbound", 60_000), 1,
             ClockAnchor(6_000, SystemClock.elapsedRealtime(), 1f, Transport.PAUSED), Action.entries.toSet())
@@ -138,19 +174,11 @@ class PlayerDisplayTest {
                         setViewTreeLifecycleOwner(lifecycle)
                         setViewTreeSavedStateRegistryOwner(lifecycle)
                         setContent {
-                            ModuleTheme {
-                                if (slim != null) {
-                                    ModuleSettings(Options(), {}, {
-                                        if (editing.value) editing.value = false else opened.value = false
-                                    }, null, slim = slim, showSlim = opened.value, openSlim = { opened.value = true },
-                                        showTabs = editing.value, openTabs = { editing.value = true })
-                                    return@ModuleTheme
-                                }
-                                val submit = { key: Selection, action: Action, target: Long? ->
-                                    events.add(Triple(key, action, target)); Unit
-                                }
-                                PlayerScreen(displayed.value, artwork, lyrics, position, expanded.value, false, true,
-                                    { expanded.value = it }, { fail("Unexpected close") }, { settings.add(true) }, {}, submit,
+                            RedefineNCMTheme {
+                                PlayerScreen(displayed.value, artwork, lyrics, position, expanded.value,
+                                    motion = false, showLyrics = true, onFullLyrics = { expanded.value = it },
+                                    onClose = { fail("Unexpected close") }, onRetry = { fail("Unexpected lyric retry") },
+                                    onAction = { key, action, target -> events.add(Triple(key, action, target)) },
                                     onOriginal = { nativeRequested.add(true) }, buttons = buttons.value,
                                     onPageAction = { taps.add(it) })
                             }
@@ -171,9 +199,7 @@ class PlayerDisplayTest {
                         }
                     }
                     node.config.getOrNull(SemanticsProperties.Text)?.forEach {
-                        if (slimTest && !node.boundsInRoot.isEmpty) {
-                            boxes.getOrPut(it.text) { mutableListOf() }.add(node.boundsInRoot)
-                        }
+                        // Only the waiting-for-session button has text; the header uses an icon.
                         if (it.text == "本次使用原播放器" && !node.boundsInRoot.isEmpty) {
                             boxes.getOrPut("原生回退按钮") { mutableListOf() }.add(node.boundsInRoot)
                         }
@@ -265,36 +291,6 @@ class PlayerDisplayTest {
                     assertEquals(PageAction.MODE, taps.poll(3, TimeUnit.SECONDS))
                     assertTrue(taps.isEmpty() && events.isEmpty())
                 }
-                if (slim != null) {
-                    await("网易云精简", "新版播放页")
-                    tap("网易云精简")
-                    await("底栏编辑", "只看已停用")
-                    tap("底栏编辑")
-                    await("选择要移除的标签", "直播", "白名单")
-                    tap("直播")
-                    await("底栏预览 · 2 项")
-                    tap("白名单")
-                    await("选择要保留的标签", "底栏预览 · 2 项")
-                    assertEquals(listOf(navigation.first(), navigation.last()),
-                        BottomTabs(isolated).filter(navigation) { it as BottomTab })
-                    capture("bottom-tabs")
-                    tap("恢复原生底栏")
-                    await("选择要移除的标签", "底栏预览 · 3 项")
-                    tap("返回")
-                    await("直播推荐", "只看已停用")
-                    tap("直播推荐")
-                    await("已识别 1 · 已停用 1")
-                    assertEquals(1, cards(SlimStore(isolated)))
-                    capture("slim-settings")
-                    tap("返回")
-                    await("新版播放页", "网易云精简")
-                    tap("网易云精简")
-                    await("直播推荐", "已识别 1 · 已停用 1")
-                    tap("直播推荐")
-                    await("已识别 1 · 已停用 0")
-                    assertEquals(2, cards(SlimStore(isolated)))
-                    return
-                }
                 if (portrait) {
                     await("正在播放", "播放进度", "歌词", "播放")
                     capture("deck")
@@ -305,12 +301,17 @@ class PlayerDisplayTest {
                     checkLiveLyrics()
                     checkActions(island = true)
                     capture("lyrics")
+                    tap("收起播放控制")
+                    await("Night Crossing，播放控制", "船向北方开")
+                    tap("船向北方开")
+                    assertEquals(Triple(selection, Action.SEEK, 7_000L), events.poll(3, TimeUnit.SECONDS))
+                    await("Night Crossing，播放控制")
+                    tap("Night Crossing，播放控制")
+                    await("收起播放控制", "已喜欢", "随机播放")
                     tap("收起歌词")
-                    await("收起播放页", "设置", "已喜欢", "随机播放")
+                    await("收起播放页", "已喜欢", "随机播放")
                     tap("随机播放", longPress = true)
                     assertTrue(taps.isEmpty() && events.isEmpty())
-                    tap("设置")
-                    assertTrue(settings.poll(3, TimeUnit.SECONDS) == true)
                 } else {
                     await("船向北方开", "播放进度")
                     val pane = single("歌词")
@@ -325,6 +326,12 @@ class PlayerDisplayTest {
                 }
                 assertTrue(events.isEmpty())
                 assertTrue(nativeRequested.isEmpty())
+                await("本次使用原播放器")
+                assertFalse("设置" in boxes)
+                assertFalse("原生回退按钮" in boxes)
+                tap("本次使用原播放器")
+                assertTrue(nativeRequested.poll(3, TimeUnit.SECONDS) == true)
+                assertTrue(nativeRequested.isEmpty() && events.isEmpty() && taps.isEmpty())
                 val page = Selection(-1, 1, null)
                 val playingButtons = buttons.value
                 instrumentation.runOnMainSync {
@@ -353,16 +360,16 @@ class PlayerDisplayTest {
                     displayed.value = track
                     buttons.value = playingButtons
                 }
-                await("播放", "播放进度")
+                await("播放", "播放进度", "本次使用原播放器")
                 assertFalse("原生回退按钮" in boxes)
-                assertTrue(events.isEmpty())
+                assertTrue(nativeRequested.isEmpty() && events.isEmpty() && taps.isEmpty())
             } finally {
                 try {
                     instrumentation.runOnMainSync {
                         window?.dismiss()
                         owner?.lifecycle?.currentState = Lifecycle.State.DESTROYED
                     }
-                } finally { display.release(); slim?.reset(); slim?.bottomTabs?.reset() }
+                } finally { display.release() }
             }
         }
     }

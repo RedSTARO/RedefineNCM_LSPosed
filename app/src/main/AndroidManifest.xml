@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Not a standalone application: no broadcast receivers, providers or permissions. -->
+    <queries>
+        <package android:name="com.netease.cloudmusic" />
+        <package android:name="com.redstar.lsposed" />
+    </queries>
     <permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
     <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" tools:node="remove" />
     <application
@@ -10,9 +13,34 @@
         android:description="@string/module_description"
         android:icon="@drawable/ic_module"
         android:label="@string/app_name">
-        <!-- A removal marker, not a provider. check_module also checks the merged binary XML. -->
-        <!--suppress ExportedContentProvider -->
-        <provider tools:node="removeAll" />
+        <activity android:name="com.redstar.settings.ModuleActivity"
+            android:exported="true" android:theme="@android:style/Theme.Material.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.redstar.lsposed.action.MODULE_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="com.redstar.lsposed.API" android:value="1" />
+            <meta-data android:name="com.redstar.lsposed.SUMMARY" android:value="播放页、歌词与精简" />
+        </activity>
+        <activity-alias android:name="${applicationId}.RedStarLauncher"
+            android:enabled="true" android:exported="true" android:targetActivity="com.redstar.settings.ModuleActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- ModuleProvider checks the calling UID, package and signing certificate. -->
+        <provider android:name=".SettingsProvider" android:authorities="${applicationId}.redstar.settings"
+            android:exported="true" tools:ignore="ExportedContentProvider" />
+        <provider android:name=".HostSettingsProvider" android:authorities="${applicationId}.host"
+            android:exported="false">
+            <grant-uri-permission android:path="/settings" />
+        </provider>
+        <provider android:name="androidx.startup.InitializationProvider" tools:node="remove" tools:ignore="MissingClass" />
         <receiver tools:node="removeAll" />
     </application>
 </manifest>

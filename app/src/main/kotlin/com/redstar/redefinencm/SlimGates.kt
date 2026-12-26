@@ -43,16 +43,18 @@ internal data class SlimItem(
     }
 }
 
-/** One registry per host process, shared between the hook threads and the two settings routes. */
+/** One live registry per host process; the module reads a separate snapshot for each edit. */
 internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.HARD_SLIM) {
-    private val prefs = context.getSharedPreferences("com.redstar.redefinencm.slim", Context.MODE_PRIVATE)
+    private val prefs = preferences(context)
     private val choices = slimChoices.associateBy { it.id }
-    private val disabled = MutableStateFlow(slimChoices.filter { prefs.getBoolean("off:${it.id}", false) }
-        .mapTo(mutableSetOf()) { it.number }.toSet())
+    private fun disabledFlags(values: Map<String, *>) = slimChoices.filter { values["off:${it.id}"] == true }
+        .map { it.number }.toSet()
+    private val disabled = MutableStateFlow(disabledFlags(prefs.all))
     val disabledChoices = disabled.asStateFlow()
     var minePage: java.lang.ref.WeakReference<MineHeader>? = null
     fun off(number: Int) = number in disabled.value
     val bottomTabs = BottomTabs(context, hardSlim, disabled.value)
+    var onDiscovery: (() -> Unit)? = null
 
     @Synchronized fun setChoice(number: Int, blocked: Boolean) {
         val choice = slimChoices.firstOrNull { it.number == number } ?: return
@@ -63,7 +65,6 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
     private val items = linkedMapOf<String, SlimItem>()
     private val state = MutableStateFlow<List<SlimItem>>(emptyList())
     val entries = state.asStateFlow()
-    private val key = Regex("[a-zA-Z0-9_.-]{1,96}")
 
     // Apply before discovery, persistence or the registry limit. Fixed exclusions are not
     // editable preferences; a reset or an upgrade from a normal build cannot re-enable them.
@@ -78,10 +79,10 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
     init {
         val values = prefs.all
         for ((name, value) in values) {
-            if (!name.startsWith("item:") || value !is String || value.length > 480) continue
+            if (!name.startsWith("item:") || value !is String) continue
             val id = name.removePrefix("item:")
-            val parts = value.split('\n')
-            if (!key.matches(id) || forced(id) || parts.size != 3 || items.size >= LIMIT) continue
+            if (forced(id) || items.size >= LIMIT) continue
+            val parts = decodeItem(id, value) ?: continue
             items[id] = SlimItem(id, parts[0], parts[1], parts[2], values["off:$id"] == true, false)
         }
         publish()
@@ -107,13 +108,26 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
             if (known.size >= 3) return old.blocked
             old.evidence + "；" + evidence
         } else evidence
-        val item = SlimItem(id, group, title, reasons, old?.blocked == true, true)
+        val item = SlimItem(id, group, title, reasons, old?.blocked ?: (prefs.all["off:$id"] == true), true)
         if (old?.copy(seen = true) != item) {
             prefs.edit().putString("item:$id", "$group\n$title\n$reasons").apply()
         }
         items[id] = item
         publish()
+        onDiscovery?.invoke()
         return item.blocked
+    }
+
+    // Reconcile one complete snapshot without losing per-process hits or changing the
+    // frozen bottom navigation. Opening, closing or filtering a settings page never calls this.
+    @Synchronized fun reload() {
+        val values = prefs.all
+        disabled.value = disabledFlags(values)
+        for ((id, item) in items) {
+            val blocked = values["off:$id"] == true
+            if (item.blocked != blocked) items[id] = item.copy(blocked = blocked)
+        }
+        publish()
     }
 
     @Synchronized fun setBlocked(id: String, blocked: Boolean) {
@@ -139,7 +153,18 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
         publish()
     }
 
-    private companion object { const val LIMIT = 256 }
+    companion object {
+        const val LIMIT = 256
+        private val key = Regex("[a-zA-Z0-9_.-]{1,96}")
+        fun preferences(context: Context) = context.getSharedPreferences("com.redstar.redefinencm.slim", Context.MODE_PRIVATE)
+
+        fun decodeItem(id: String, value: String): List<String>? {
+            if (!key.matches(id) || id.startsWith("choice.") || value.length > 480) return null
+            val fields = value.split('\n')
+            return fields.takeIf { it.size == 3 && it[0].length in 1..32 && it[1].length in 1..64 &&
+                it[2].length in 1..362 && it.none { text -> text.any(Char::isISOControl) } }
+        }
+    }
 }
 
 /** Fail open only for adapter failures. Host calls (including throwing calls) execute at most once. */

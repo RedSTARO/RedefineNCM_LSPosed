@@ -17,21 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private const val DRAWER = 0x7f091fcf
-private const val DRAWER_PANEL = 0x7f091fdb
-private const val VIDEO_CONTAINER = 0x7f091fd3
-private const val MAIN_FRAME = 0x7f091fd1
-private const val HEADER = 0x7f094b9b
-private const val NAV = 0x7f09062a
-private const val MINI_STACK = 0x7f092128
-private const val MINI = 0x7f092127
-private const val MINI_CONTENT = 0x7f09213a
-private const val NAV_BACKGROUND = 0x7f0924c5
-private const val NAV_CENTER_BACKGROUND = 0x7f0924bf
-private const val RAIL_BACKGROUND = 0x7f0924c6
-private const val DIVIDER = 0x7f09062b
-private const val PAGE_OVERLAY = 0x7f091fd5
-private val MAIN_OVERLAYS = intArrayOf(0x7f091fda, 0x7f090011, 0x7f091718, 0x7f091e07, 0x7f091ff7, 0x7f092a23)
+// Dock geometry IDs live in HostIds, resolved from the host resource table at startup.
 
 /** Adjust the native dock's geometry and outer edge without replacing its controls or dispatch. */
 internal class FloatingDock(activity: Activity) : AutoCloseable {

@@ -11,6 +11,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import vi0.s
+import ji0.s as s948
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -38,6 +39,25 @@ class HostTransportTest {
         fun hg() = "not a seek bar"
         protected fun qb(value: SeekBar) = value.progress
         companion object { @JvmStatic fun o3() = Unit }
+    }
+
+    // The renamed 9.6.48 accessors: lb/ei/Fa/jb/Ff and the ji0 state singleton.
+    class Renamed : Activity() {
+        val calls = mutableListOf<String>()
+        lateinit var bar: SeekBar
+        fun lb() {
+            val paused = s.a.d().isPaused
+            s.a.d().isPaused = !paused
+            s948.a.d().isPaused = !paused
+            calls += if (paused) "play" else "pause"
+        }
+        fun ei() { calls += "previous" }
+        fun Da() { calls += "next" }
+        fun Ff(): SeekBar = bar
+        protected fun jb(value: SeekBar) {
+            check(value === bar)
+            calls += "seek:${value.progress}"
+        }
     }
 
     private val owner = Robolectric.buildActivity(Player::class.java).setup()
@@ -109,6 +129,29 @@ class HostTransportTest {
             assertTrue(incompatible.supported().isEmpty())
             for (action in Action.entries) assertFalse(incompatible.submit(action, if (action == Action.SEEK) 0L else null))
         } finally {
+            other.pause().stop().destroy()
+        }
+    }
+
+    @Test fun renamedMembersStillDrivePlaybackControls() {
+        s948.a.d().isPaused = true
+        val other = Robolectric.buildActivity(Renamed::class.java).setup()
+        val renamed = other.get()
+        renamed.bar = SeekBar(renamed).apply { max = 65_000 }
+        val transport = HostTransport(renamed)
+        try {
+            assertEquals(setOf(Action.PLAY, Action.PREVIOUS, Action.NEXT, Action.SEEK), transport.supported())
+            assertTrue(transport.submit(Action.PLAY, null))
+            assertTrue(transport.submit(Action.PAUSE, null))
+            assertTrue(transport.submit(Action.PREVIOUS, null))
+            assertTrue(transport.submit(Action.NEXT, null))
+            renamed.bar.progress = 12_345
+            assertTrue(transport.submit(Action.SEEK, 12_345L))
+            assertEquals(listOf("play", "pause", "previous", "next", "seek:12345"), renamed.calls)
+            assertEquals(12_345, renamed.bar.progress)
+        } finally {
+            s948.a.d().isPaused = true
+            s948.a.d().durationMs = 65_000
             other.pause().stop().destroy()
         }
     }

@@ -8,15 +8,8 @@ import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import kotlin.math.roundToInt
 
-// 9.6.43: only inspect the outer pager's attached pages. Never resize the fragment,
-// ViewPager2 page frame, navigation bar or mini player.
-internal const val MAIN_PAGER = 0x7f091fd4
-internal const val MAIN_LIST = 0x7f091ff1
-private const val DISCOVERY_LAYOUT = 0x7f090f34
-private const val DISCOVERY_TABS = 0x7f094924
-private const val DISCOVERY_FLOOR = 0x7f091063
-private const val FEED = 0x7f092156
-internal const val MINE_PROXY = 0x7f0924a4
+// Only inspect the outer pager's attached pages. Never resize the fragment,
+// ViewPager2 page frame, navigation bar or mini player. IDs live in HostIds.
 
 internal class MainPages(
     private val activity: Activity, private val slim: SlimStore? = null, val dock: FloatingDock? = null,

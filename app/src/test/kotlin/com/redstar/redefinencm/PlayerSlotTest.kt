@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.netease.cloudmusic.ui.GlobalFloatingContainer
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -26,6 +27,10 @@ import org.robolectric.shadows.ShadowDialog
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlayerSlotTest {
+    @Before fun hostIds() {
+        applyHostIdFixtures()
+    }
+
     class Player : Activity() {
         var callback: OnBackInvokedCallback? = null
         private val dispatcher = object : OnBackInvokedDispatcher {
@@ -218,6 +223,26 @@ class PlayerSlotTest {
         assertNull(activity.callback)
         assertNull(frame.parent)
         assertFalse(view.hasComposition)
+        slot.close()
+    }
+
+    @Test fun finishingActivityKeepsTheReplacementUntilTheWindowIsRemoved() = fixture { activity, parent, root ->
+        val slot = PlayerSlot(activity, activity.resources, { throw it }, {})
+        assertTrue(slot.open {})
+        val frame = parent.getChildAt(0) as FrameLayout
+        val view = frame.getChildAt(0) as ComposeView
+        assertTrue(view.hasComposition)
+        activity.finish()
+        slot.close()
+        // The exit animation keeps showing the replacement; the native player stays
+        // hidden until the window is removed, then the composition is released.
+        assertSame(frame, parent.getChildAt(0))
+        assertEquals(View.INVISIBLE, root.visibility)
+        assertTrue(view.hasComposition)
+        assertNull(activity.callback)
+        parent.removeView(frame)
+        assertFalse(view.hasComposition)
+        assertNull(frame.parent)
         slot.close()
     }
 }

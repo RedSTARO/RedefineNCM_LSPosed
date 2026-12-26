@@ -86,7 +86,7 @@ class PlayerScreenTest {
     private lateinit var view: View
     private var closed = false
     private var retries = 0
-    private var settings = false
+    private var original = false
 
     private fun render(
         dark: Boolean = false,
@@ -104,7 +104,7 @@ class PlayerScreenTest {
                         snapshot = track.value, artwork = cover, lyrics = words.value, position = time,
                         fullLyrics = full.value, motion = motion, showLyrics = showLyrics,
                         onFullLyrics = { full.value = it }, onClose = { closed = true },
-                        onSettings = { settings = true }, onRetry = { retries++ },
+                        onOriginal = { original = true }, onRetry = { retries++ },
                         onAction = { key, action, target -> actions += Triple(key, action, target) },
                     )
                 }
@@ -127,10 +127,11 @@ class PlayerScreenTest {
         compose.onNodeWithContentDescription("正在播放歌词").assertIsDisplayed()
         compose.onNodeWithContentDescription("歌词").assertIsDisplayed()
         compose.onNodeWithContentDescription("收起歌词").performClick()
-        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithContentDescription("设置").assertDoesNotExist()
+        compose.onNodeWithContentDescription("本次使用原播放器").performClick()
         compose.onNodeWithContentDescription("收起播放页").performClick()
         compose.runOnIdle {
-            assertTrue(settings && closed && !full.value)
+            assertTrue(original && closed && !full.value)
             assertEquals(listOf(Triple(selection, Action.PAUSE, null)), actions)
         }
     }
@@ -145,6 +146,8 @@ class PlayerScreenTest {
         compose.onAllNodesWithContentDescription("播放进度").assertCountEquals(1)
         compose.onNodeWithContentDescription("收起播放控制").assertDoesNotExist()
         screenshot("player-landscape")
+        compose.onNodeWithContentDescription("设置").assertDoesNotExist()
+        compose.onNodeWithContentDescription("本次使用原播放器").assertIsDisplayed()
         compose.onNodeWithContentDescription("Third line").assertIsDisplayed().performTouchInput { click() }
         compose.onNodeWithContentDescription("下一首").performClick()
         compose.runOnIdle {

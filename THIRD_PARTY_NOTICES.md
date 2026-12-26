@@ -41,6 +41,12 @@ libxposed API are dependencies under their respective licenses. Third-party
 client binaries, NPatch releases, cover art and lyric databases are not distributed
 with this source. The license of this module grants no rights to those materials.
 
+## RedSTAR settings
+
+The [standalone settings UI and provider contract](app/src/main/kotlin/com/redstar/settings)
+come from RedSTAR_LSPosed kit v1, Copyright (c) 2026 RedSTARO,
+under the [MIT License](docs/RedSTAR-LICENSE.txt). The UI uses Miuix for Compose.
+
 ## Integrated Android release
 
 The separate GitHub Release APK includes the NetEase Cloud Music Android client

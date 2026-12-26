@@ -42,35 +42,42 @@ internal data class TabEditor(
 /** Freeze the active rule until a new process: the pager and navigation can read at different times. */
 internal class BottomTabs(context: Context, val hardSlim: Boolean = BuildConfig.HARD_SLIM,
                           private val disabled: Set<Int> = emptySet()) {
-    private val prefs = context.getSharedPreferences("com.redstar.redefinencm.tabs", Context.MODE_PRIVATE)
-    private val idPattern = Regex("[a-zA-Z0-9_.:-]{1,96}")
+    private val prefs = preferences(context)
+    var onDiscovery: (() -> Unit)? = null
     private val active = runCatching {
         TabRule(prefs.getBoolean("allow", false), prefs.getStringSet("selected", null).orEmpty().toSet())
     }.getOrDefault(TabRule())
-    private val state = MutableStateFlow(TabEditor(editable(load()), active, active))
+    private val state = MutableStateFlow(TabEditor(editable(decode(prefs.all["items"] as? String)), active, active))
     val editor = state.asStateFlow()
 
     fun excluded(tab: BottomTab) = (hardSlim && tab.mediaFeed) || tab.choice in disabled
     private fun editable(tabs: List<BottomTab>) = tabs.filterNot(::excluded)
 
-    private fun valid(tabs: List<BottomTab>) = tabs.size in 1..24 && tabs.distinctBy { it.id }.size == tabs.size &&
-        tabs.all { idPattern.matches(it.id) && it.label.length in 1..48 && it.label.isNotBlank() && !it.label.any(Char::isISOControl) }
+    companion object {
+        fun preferences(context: Context) = context.getSharedPreferences("com.redstar.redefinencm.tabs", Context.MODE_PRIVATE)
+        val idPattern = Regex("[a-zA-Z0-9_.:-]{1,96}")
+        private fun valid(tabs: List<BottomTab>) = tabs.size in 1..24 && tabs.distinctBy { it.id }.size == tabs.size &&
+            tabs.all { idPattern.matches(it.id) && it.label.length in 1..48 && it.label.isNotBlank() && !it.label.any(Char::isISOControl) }
 
-    private fun load(): List<BottomTab> = runCatching {
-        val array = JSONArray(prefs.getString("items", null) ?: "[]")
-        require(array.length() <= 24)
-        List(array.length()) { i -> array.getJSONArray(i).let { BottomTab(it.getString(0), it.getString(1)) } }
-            .takeIf(::valid).orEmpty()
-    }.getOrDefault(emptyList())
+        fun decode(value: String?): List<BottomTab> = runCatching {
+            val array = JSONArray(value?.takeIf { it.length <= 8_192 } ?: "[]")
+            require(array.length() <= 24)
+            List(array.length()) { i -> array.getJSONArray(i).let { BottomTab(it.getString(0), it.getString(1)) } }
+                .takeIf(::valid).orEmpty()
+        }.getOrDefault(emptyList())
+
+        fun encode(tabs: List<BottomTab>): String = JSONArray().apply {
+            tabs.forEach { put(JSONArray().put(it.id).put(it.label)) }
+        }.toString()
+    }
 
     @Synchronized private fun observe(tabs: List<BottomTab>) {
         val old = state.value
         if (tabs != old.tabs) {
-            val data = JSONArray()
-            tabs.forEach { data.put(JSONArray().put(it.id).put(it.label)) }
-            prefs.edit().putString("items", data.toString()).apply()
+            prefs.edit().putString("items", encode(tabs)).apply()
         } else if (old.detected) return
         state.value = old.copy(tabs = tabs, detected = true)
+        onDiscovery?.invoke()
     }
 
     fun filter(source: List<*>, read: (Any) -> BottomTab?): List<*> {

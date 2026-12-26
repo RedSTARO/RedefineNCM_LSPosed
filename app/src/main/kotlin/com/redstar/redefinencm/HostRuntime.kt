@@ -15,20 +15,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.WeakHashMap
 
-internal enum class SurfaceKind { PLAYER, SETTINGS }
 internal const val MAIN_ACTIVITY = "$HOST_CODE.activity.MainActivity"
-
-internal fun surfaceFor(activity: Activity): SurfaceKind? = when {
-    playerRoot(activity) != null -> SurfaceKind.PLAYER
-    else -> null
-}
 
 internal class Route {
     var playback = false
     var expanded = false
-    var settings = false
-    var slimSettings = false
-    var tabEditor = false
     var native = false
 }
 
@@ -38,6 +29,7 @@ internal class HostRuntime(
     private val resources: Resources,
     private val local: ProcessSessions,
     private val slim: SlimStore? = null,
+    private val settingsSync: HostSettingsSync? = null,
 ) : Application.ActivityLifecycleCallbacks {
     private val ownerPackage = app.packageName
     private var pending: LayoutProbe? = null
@@ -53,6 +45,16 @@ internal class HostRuntime(
     private val lock = Mutex()
     var floatingDockAvailable = false
 
+    init {
+        settingsSync?.onChanged = {
+            val current = front
+            if (current != null && current.needsSession != Options.load(current.activity).player && !current.usesNative) {
+                stop()
+                onActivityResumed(current.activity)
+            } else current?.reloadOptions()
+        }
+    }
+
     fun dockForTouch(activity: Activity): FloatingDock? = mainPages[activity]?.dock?.takeIf { it.tracksTaps }
 
     fun onInstrumentedResume(activity: Activity) {
@@ -67,39 +69,17 @@ internal class HostRuntime(
         onActivityResumed(activity)
     }
 
-    fun receive(activity: Activity, intent: android.content.Intent?) {
-        if (activity.packageName != ownerPackage || !SettingsShortcut.consume(intent, ownerPackage)) return
-        routes.getOrPut(activity) { Route() }.apply {
-            settings = true; slimSettings = false; tabEditor = false; native = false
-        }
-        val main = mainPages[activity]
-        if (pending?.activity === activity || front?.activity === activity || main?.resumed == true) {
-            // An in-place settings dialog takes window focus, not the Activity lifecycle.
-            // Wait for the normal focus callback rather than pausing the visible dock.
-            stop()
-            activity.window.decorView.post {
-                val foreground = main?.resumed ?: activity.hasWindowFocus()
-                if (foreground && !activity.isFinishing && !activity.isDestroyed) onActivityResumed(activity)
-            }
-        }
-    }
-
     override fun onActivityResumed(activity: Activity) {
         if (activity.packageName != ownerPackage || front?.activity === activity || pending?.activity === activity) return
+        settingsSync?.request()
         stop()
         if (routes[activity]?.native == true || activity.isFinishing || activity.isDestroyed) return
         try {
-            receive(activity, activity.intent)
-            // The launcher aliases all instantiate MainActivity. Keep its page geometry
-            // across pauses (including the player and the settings shortcut).
+            // The launcher aliases all instantiate MainActivity. Keep its geometry across pauses.
             val main = activity.javaClass.name == MAIN_ACTIVITY
             if (main) mainPages.getOrPut(activity) {
                 MainPages(activity, slim, if (floatingDockAvailable) FloatingDock(activity) else null)
             }.let { if (!it.resumed) it.resume() }
-            if (routes[activity]?.let { it.settings && !it.playback } == true) {
-                mount(activity, SurfaceKind.SETTINGS)
-                return
-            }
             if (main) return
             pending = LayoutProbe(activity)
             pending?.start()
@@ -125,9 +105,9 @@ internal class HostRuntime(
             if (pending !== this) return
             if (activity.isFinishing || activity.isDestroyed) return stop()
             try {
-                val kind = surfaceFor(activity) ?: return
+                if (playerRoot(activity) == null) return
                 close()
-                mount(activity, kind)
+                mount(activity)
             } catch (error: Exception) {
                 fail(activity, error)
             } catch (error: LinkageError) {
@@ -142,13 +122,13 @@ internal class HostRuntime(
         }
     }
 
-    private fun mount(activity: Activity, kind: SurfaceKind) {
-        Log.i(TAG, "Resumed $kind")
+    private fun mount(activity: Activity) {
+        Log.i(TAG, "Resumed PLAYER")
         val route = routes.getOrPut(activity) { Route() }
-        val surface = createSurface(activity, kind, route)
+        val surface = createSurface(activity, route)
         front = surface
         surface.scope.launch {
-            if (!surface.start() || kind == SurfaceKind.SETTINGS) return@launch
+            if (!surface.start()) return@launch
             var initial = 0
             while (isActive && front === surface) {
                 if (!surface.needsSession) {
@@ -169,14 +149,13 @@ internal class HostRuntime(
         }
     }
 
-    private fun createSurface(activity: Activity, kind: SurfaceKind, route: Route): HostSurface {
+    private fun createSurface(activity: Activity, route: Route): HostSurface {
         val lifecycle = SupervisorJob()
         val scope = CoroutineScope(lifecycle + Dispatchers.Main.immediate +
             CoroutineExceptionHandler { _, error -> if (lifecycle.isActive) fail(activity, error) })
-        return HostSurface(activity, kind, resources, route, scope, lyrics,
+        return HostSurface(activity, resources, route, scope, lyrics,
             onFailure = { if (lifecycle.isActive) fail(activity, it) },
-            verifySelection = { key -> verifySelection(activity, key) }, slim = slim,
-            floatingDockAvailable = floatingDockAvailable)
+            verifySelection = { key -> verifySelection(activity, key) }, slim = slim)
     }
 
     // Page actions aren't MediaController commands, but must honor the same token and
@@ -221,7 +200,7 @@ internal class HostRuntime(
         // Never include exception messages, URIs, or host metadata in diagnostics.
         val where = e.stackTrace.take(5).joinToString(" <- ") { "${it.className}.${it.methodName}:${it.lineNumber}" }
         Log.w(TAG, "Using native UI: ${e.javaClass.simpleName} at $where")
-        // A player/settings surface failure must not disable MainActivity's dock until a restart.
+        // A player failure must not disable MainActivity's dock until a restart.
         if (front?.activity === activity || pending?.activity === activity) stop()
     }
 

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt
  * Modified 2026-12-15 for LSPosed: use host media, artwork and callbacks instead of KMP services.
- * Modified 2026-12-16: bind native track actions and move settings to the header.
+ * Modified 2026-12-26: keep the native player action in the header without module settings.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -286,7 +286,6 @@ internal fun NowPlayingScreen(
                 NowPlayingTopBar(
                     palette = palette,
                     onBack = onBack,
-                    onSettings = player::openSettings,
                     onOpenOriginal = onOpenOriginal,
                     tight = tight,
                     modifier = modifier,
@@ -509,7 +508,6 @@ internal fun nowPlayingPanes(
 private fun NowPlayingTopBar(
     palette: ContentAccentPalette,
     onBack: () -> Unit,
-    onSettings: () -> Unit,
     onOpenOriginal: (() -> Unit)?,
     tight: Boolean,
     modifier: Modifier = Modifier,
@@ -526,8 +524,6 @@ private fun NowPlayingTopBar(
         } else {
             Modifier.size(IconButtonDefaults.mediumContainerSize())
         }
-        // Balance the second trailing action when there is space to keep the title centred.
-        if (!tight && onOpenOriginal != null && LocalDensity.current.fontScale <= 1.3f) Spacer(actionSize)
         Column(
             modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -544,24 +540,14 @@ private fun NowPlayingTopBar(
             containerColor = Color.Transparent,
             contentColor = palette.secondaryOnPageStart,
         )
-        FlowRow(horizontalArrangement = Arrangement.End) {
-            FilledTonalIconButton(
-                onClick = onSettings,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = actionSize,
-                colors = actionColors,
-            ) {
-                Icon(imageVector = AppIcons.Settings, contentDescription = strings.settings)
-            }
-            if (onOpenOriginal != null) FilledTonalIconButton(
-                onClick = onOpenOriginal,
-                shapes = IconButtonDefaults.shapes(),
-                modifier = actionSize,
-                colors = actionColors,
-            ) {
-                Icon(imageVector = AppIcons.OpenInNew, contentDescription = strings.openOriginal)
-            }
-        }
+        if (onOpenOriginal != null) FilledTonalIconButton(
+            onClick = onOpenOriginal,
+            shapes = IconButtonDefaults.shapes(),
+            modifier = actionSize,
+            colors = actionColors,
+        ) {
+            Icon(imageVector = AppIcons.OpenInNew, contentDescription = strings.openOriginal)
+        } else Spacer(actionSize)
     }
 }
 
