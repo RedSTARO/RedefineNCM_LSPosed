@@ -5,10 +5,13 @@ import android.app.Application
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
 import android.os.DeadObjectException
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,11 +20,14 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -45,6 +51,19 @@ internal data class Setting(
 internal data class Page(val status: String, val summary: String, val guide: String, val rows: List<Setting>)
 
 internal class ModuleUnavailable(pkg: String) : IllegalStateException("Cannot reach $pkg")
+
+// A synchronous Binder call cannot be interrupted by coroutine cancellation. Bound the wait
+// on a separately owned job instead, and keep the per-module lock until the call really ends.
+internal suspend fun <T : Any> CoroutineScope.awaitProvider(
+    pkg: String, timeoutMs: Long = 5_000, block: suspend () -> T,
+): T {
+    val pending = async { block() }
+    return try {
+        withTimeoutOrNull(timeoutMs) { pending.await() } ?: throw ModuleUnavailable(pkg)
+    } finally {
+        pending.cancel()
+    }
+}
 
 /** Treat a page as data. No deserialization of app classes, code, links or arbitrary Intents. */
 internal fun decodePage(json: String): Page {
@@ -114,6 +133,10 @@ internal fun request(context: Context, pkg: String, key: String? = null, value: 
 internal class SettingsModel(private val app: Application) : AndroidViewModel(app) {
     private val gates = mutableMapOf<String, Mutex>()
     private var generation = 0
+    private var listening: String? = null
+    private var invalidated = false
+    var unavailable by mutableStateOf(false)
+        private set
     var savedKey by mutableStateOf<String?>(null)
         private set
     var target by mutableStateOf("")
@@ -124,6 +147,29 @@ internal class SettingsModel(private val app: Application) : AndroidViewModel(ap
         private set
     var busy by mutableStateOf(false)
         private set
+
+    /** Subscribe before reading, so even a fast client ACK cannot fall between the two. */
+    fun observe(pkg: String): () -> Unit {
+        listening = pkg
+        invalidated = false
+        var active = true
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (!active || listening != pkg || target != pkg) return
+                if (busy) invalidated = true else load(pkg)
+            }
+        }
+        val resolver = app.contentResolver
+        val registered = try {
+            resolver.registerContentObserver(Uri.parse("content://$pkg.redstar.settings"), false, observer)
+            true
+        } catch (_: RuntimeException) { false } // Older modules still refresh on resume.
+        return {
+            active = false
+            if (listening == pkg) listening = null
+            if (registered) resolver.unregisterContentObserver(observer)
+        }
+    }
 
     fun load(pkg: String) {
         if (pkg != target) {
@@ -147,11 +193,15 @@ internal class SettingsModel(private val app: Application) : AndroidViewModel(ap
         val gate = gates.getOrPut(pkg) { Mutex() }
         busy = true
         error = null
+        unavailable = false
+        invalidated = false
         viewModelScope.launch {
             try {
-                val result = gate.withLock {
-                    if (key == null && ticket != generation) return@launch
-                    withContext(Dispatchers.IO) { request(app, pkg, key, value) }
+                val result = viewModelScope.awaitProvider(pkg) {
+                    gate.withLock {
+                        if (key == null && ticket != generation) throw CancellationException("Superseded read")
+                        withContext(Dispatchers.IO) { request(app, pkg, key, value) }
+                    }
                 }
                 if (pkg == target && key != null) savedKey = key
                 if (ticket == generation) page = result
@@ -159,16 +209,20 @@ internal class SettingsModel(private val app: Application) : AndroidViewModel(ap
                 throw e
             } catch (e: Exception) {
                 if (ticket == generation) {
+                    unavailable = key == null && e is ModuleUnavailable
                     error = when {
+                        key != null -> "未能确认保存结果，请刷新后核对，勿重复提交。"
                         e is ModuleUnavailable -> "系统未能启动模块。请打开独立设置后返回，或在系统设置中允许该模块自启动。"
                         e is SecurityException -> "无法访问设置。请检查应用签名与授权。"
-                        key != null -> "未能确认保存结果，请刷新后重试。"
                         else -> "暂时无法读取设置，请确认模块仍已安装并支持当前接口。"
                     }
                     if (key == null) page = null
                 }
             } finally {
-                if (ticket == generation) busy = false
+                if (ticket == generation) {
+                    busy = false
+                    if (invalidated && listening == pkg && error == null) load(pkg)
+                }
             }
         }
     }

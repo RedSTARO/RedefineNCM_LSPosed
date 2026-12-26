@@ -35,8 +35,9 @@ internal fun ModulePanel(
 ) {
     val pkg = module.pkg
     LifecycleResumeEffect(pkg) {
+        val stopObserving = model.observe(pkg)
         model.load(pkg)
-        onPauseOrDispose { }
+        onPauseOrDispose { stopObserving() }
     }
     val page = model.page.takeIf { model.target == pkg }
     val error = model.error.takeIf { model.target == pkg }
