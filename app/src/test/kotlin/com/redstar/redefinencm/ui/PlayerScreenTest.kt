@@ -9,6 +9,8 @@ import android.graphics.Paint
 import android.graphics.Shader
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import com.leejlredstar.redefinencm.kmp.player.PlatformPlayer
+import com.leejlredstar.redefinencm.kmp.player.rememberHostPlayer
 import com.leejlredstar.redefinencm.kmp.ui.theme.RedefineNCMTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -123,10 +125,16 @@ class PlayerScreenTest {
         }
         screenshot("player-portrait")
         compose.onNodeWithContentDescription("暂停").performClick()
+        // The synthetic host has not acknowledged pause. Its animated artwork continues to
+        // request frames for as long as the lyric pane is open, so it will never become idle.
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("歌词").performClick()
+        compose.mainClock.advanceTimeBy(500L)
         compose.onNodeWithContentDescription("正在播放歌词").assertIsDisplayed()
         compose.onNodeWithContentDescription("歌词").assertIsDisplayed()
         compose.onNodeWithContentDescription("收起歌词").performClick()
+        compose.mainClock.advanceTimeBy(500L)
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("设置").assertDoesNotExist()
         compose.onNodeWithContentDescription("本次使用原播放器").performClick()
         compose.onNodeWithContentDescription("收起播放页").performClick()
@@ -169,12 +177,33 @@ class PlayerScreenTest {
     }
 
     @Test fun staleTransportCannotActOnTheNextOccurrenceOfTheSameMediaId() {
-        render()
-        val stale = compose.onNodeWithContentDescription("下一首").fetchSemanticsNode()
-            .config[SemanticsActions.OnClick].action!!
+        // Retain the transport callback, not an OnClick owned by a disposed Compose node.
+        lateinit var current: PlatformPlayer
+        compose.setContent {
+            val player = rememberHostPlayer(track.value, null, time, onAction = { key, action, target ->
+                actions += Triple(key, action, target)
+            })
+            SideEffect { current = player }
+        }
+        val stale = compose.runOnIdle { current::seekToNext }
         val next = selection.copy(occurrence = selection.occurrence + 1)
         compose.runOnIdle { track.value = track.value.copy(selection = next) }
-        compose.runOnIdle { stale() }
+        compose.runOnIdle {
+            assertEquals(next, current.selection)
+            stale()
+            assertTrue(actions.isEmpty())
+            current.seekToNext()
+            assertEquals(Triple(next, Action.NEXT, null), actions.single())
+        }
+    }
+
+    @Test fun replacingTheTrackWhilePressedCancelsTheOriginalGesture() {
+        render()
+        val next = selection.copy(occurrence = selection.occurrence + 1)
+        compose.onNodeWithContentDescription("下一首").performTouchInput { down(center) }
+        compose.runOnIdle { track.value = track.value.copy(selection = next) }
+        compose.onNodeWithContentDescription("下一首").performTouchInput { up() }
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
         compose.onNodeWithContentDescription("下一首").performClick()
         compose.runOnIdle { assertEquals(Triple(next, Action.NEXT, null), actions.single()) }
     }
