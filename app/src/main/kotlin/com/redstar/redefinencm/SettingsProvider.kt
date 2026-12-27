@@ -108,11 +108,16 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
         for (row in rows) {
             if (blockedOnly && !row.blocked) continue
             val fixed = row.id.startsWith("choice.")
-            val parent = if (row.id == "web.ad_preload" && 44 in disabled) 44 else parentChoice(row.id)
+            val parent = when {
+                row.id == "web.ad_preload" && 44 in disabled -> 44
+                row.id == "search.start_ad" && 20 in disabled -> 20
+                else -> parentChoice(row.id)
+            }
+            val lastHit = if (row.seen) "最近一次运行命中" else "历史命中"
             val detail = when {
                 fixed -> row.evidence.ifEmpty { "重新进入页面后生效" }
-                parent in disabled -> "受第 $parent 项限制，开启该项后生效"
-                else -> "${if (row.seen) "最近一次运行命中" else "历史命中"} · ${row.stage}\n${row.evidence.take(160)}\n${row.id}"
+                parent in disabled -> "$lastHit · 受第 $parent 项限制，开启该项后生效"
+                else -> "$lastHit · ${row.stage}\n${row.evidence.take(160)}\n${row.id}"
             }
             toggle(row.id, if (fixed) "精简 · ${row.group}" else row.group, row.title, !row.blocked, detail) {
                 save { store.setBlocked(row.id, !it) }

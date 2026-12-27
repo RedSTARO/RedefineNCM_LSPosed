@@ -120,7 +120,16 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
     @Synchronized fun record(id: String, group: String, title: String, evidence: String): Boolean {
         if (forced(id)) return true
         if (choices.containsKey(id)) return off(choices.getValue(id).number)
-        if (parentChoice(id)?.let(::off) == true || (id == "web.ad_preload" && off(44))) return true
+        val parent = parentChoice(id)
+        val inherited = parent?.let(::off) == true || (id == "web.ad_preload" && off(44))
+        if (inherited && parent != 45) return true
+        // Record actual placement hits even when 45 is off. Never persist a parent
+        // decision as the user's choice for a child, or let a full catalogue undo it.
+        val individual = recordDetail(id, group, title, evidence)
+        return inherited || individual
+    }
+
+    private fun recordDetail(id: String, group: String, title: String, evidence: String): Boolean {
         val old = items[id]
         if (old?.seen == true && (old.evidence == evidence || old.evidence.contains(evidence))) return old.blocked
         if (old == null && (items.size >= LIMIT || !key.matches(id))) return false

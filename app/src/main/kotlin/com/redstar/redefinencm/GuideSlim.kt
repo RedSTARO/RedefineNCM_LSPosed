@@ -103,8 +103,8 @@ internal fun installGuideSlim(loader: ClassLoader, gates: SlimGates) {
         val bind = loader.loadClass(SEARCH_AD + "Manger").getDeclaredMethod("setExtraParams",
             loader.loadClass(SEARCH_AD), string)
         if (bind.returnType == Void.TYPE) gates.before(bind) { _, args ->
-            args.getOrNull(1) is String && (gates.off(20) || gates.blocked("search.start_ad", "搜索页", "搜索起始页广告",
-                "RNSearchAdViewManger.setExtraParams"))
+            args.getOrNull(1) is String && (gates.blocked("search.start_ad", "搜索页", "搜索起始页广告",
+                "RNSearchAdViewManger.setExtraParams") || gates.off(20))
         }
     }
     optionalGuide {

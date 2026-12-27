@@ -154,6 +154,24 @@ class SlimGatesTest {
         assertFalse(gates.blocked("promo.cold_request", "广告", "开屏", "请求"))
     }
 
+    @Test fun parentBlockSurvivesDuplicateDiscoveryAndCatalogueLimits() {
+        store.setChoice(45, true)
+        var reports = 0
+        store.onDiscovery = { reports++ }
+        repeat(3) { assertTrue(gates.promo("daily_header", "日推广告", "AdDataProcess")) }
+        assertEquals(1, reports)
+        assertTrue(store.entries.value.single().seen)
+        assertFalse(store.entries.value.single().blocked)
+        assertTrue(gates.promo("daily_header", "日推广告", "long".repeat(40)))
+        val edit = SlimStore.preferences(context).edit()
+        repeat(SlimStore.LIMIT) { edit.putString("item:home.test$it", "首页\n测试\n入口") }
+        edit.apply()
+        val full = SlimStore(context, false)
+        assertEquals(SlimStore.LIMIT, full.entries.value.size)
+        assertTrue(full.record("promo.comment_exposure", "商业推广", "评论广告位", "CommentExposure"))
+        assertFalse(full.entries.value.any { it.id == "promo.comment_exposure" })
+    }
+
     @Test fun bottomChoicesAreFrozenUntilRestartAndDoNotRewriteTheEditorRule() {
         val tabs = listOf(BottomTab("main", "首页"), BottomTab("search", "搜索"),
             BottomTab("social", "笔记"), BottomTab("mine", "我的"))

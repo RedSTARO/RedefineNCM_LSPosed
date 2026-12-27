@@ -94,6 +94,29 @@ class SettingsSyncTest {
         assertThrows(IllegalArgumentException::class.java) { update("motion", "notBoolean") }
     }
 
+    @Test fun blockedAdPlacementsAreReportedWithoutChangingChildPreferences() {
+        val store = SlimStore(host, false)
+        val ad = "promo.daily_header"
+        fun hit() = store.record(ad, "商业推广", "日推广告", "AdDataProcess")
+        update("choice.45", "false")
+        sync(store)
+        assertTrue(hit())
+        sync(store)
+        assertEquals(setOf(ad), source.seen)
+        assertEquals("true", row(ad).value)
+        assertTrue(row(ad).summary.contains("最近一次运行命中"))
+        assertTrue(row(ad).summary.contains("受第 45 项限制"))
+        assertFalse(source.read().containsKey("off:$ad"))
+        update("choice.45", "true")
+        sync(store)
+        assertFalse(hit())
+        update(ad, "false")
+        sync(store)
+        assertTrue(hit())
+        sync(SlimStore(host, false))
+        assertTrue(row(ad).summary.contains("历史命中"))
+    }
+
     @Test fun tabsUseActualOrderAndDoNotChangeTheRunningPager() {
         val store = SlimStore(host, false)
         assertFalse(row("tabs.mode").enabled)
