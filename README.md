@@ -39,13 +39,15 @@
 
 - **查找开关**：「精简 · 首页」等六组包含 [01–60 项开关](app/src/main/kotlin/com/redstar/redefinencm/SlimChoices.kt)，可按编号或名称搜索。在「网易云精简」中开启「只看已停用」可筛选关闭的项目。使用网易云音乐后，返回模块刷新可查看已识别的「细项 · …」。
 - **开关含义**：默认开启表示允许加载，关闭表示停用相应入口。恢复某个入口时，还要检查它的上级开关、细项和底栏名单。已打开的页面需重新加载，底栏标签和启动任务需重启网易云音乐。
+- **去广告**：在「精简 · 业务与推广」关闭 **45 广告与商业推广**，确认设置已同步后完全退出并重启网易云音乐。只想拦截部分广告时，保持 45 开启，在「细项 · 商业推广」等分组关闭已识别的广告位。**46 激励广告入口** 单独控制，关闭不会获得奖励。
 - **分别恢复**：「更多」中有「恢复播放与歌词默认设置」「恢复精简列表（不含底栏）」「恢复原生底栏」。精简列表和底栏名单相互独立，恢复一个不会清除另一个。
 
 ### 精简范围
 
 - 识别到细项不表示页面已展示或请求已成功；历史记录也不保证当前版本仍支持。精简规则只记录功能标识、固定文案或预定义短词及选择，不记录用户输入、原始响应、歌曲名或网页 URL。
 - [发现页](app/src/main/kotlin/com/redstar/redefinencm/HomeSlim.kt) 在原生卡片解析及任务调度前过滤，优先匹配类型，未知类型只核对有限的栏目标题词。商业推广与网页预热按独立业务入口处理，不拦截公共网络接口。混合响应的下载、已调度的任务、其他进程和早于 Application.onCreate 的调用不受保证。精简不删除 APK 里的类，不阻止用于识别签名的类解析。
-- [侧栏和我的](app/src/main/kotlin/com/redstar/redefinencm/DrawerSlim.kt) 过滤展示列表或快捷入口模型，保留原始偏好及歌单；[我的 RN 页面](app/src/main/kotlin/com/redstar/redefinencm/MineChoices.kt) 在原布局上处理，38、39 仅匹配已确认的游客列表，避免误删同名用户歌单。[搜索](app/src/main/kotlin/com/redstar/redefinencm/SearchChoices.kt) 区分搜索框、热搜榜、历史与结果；23 关闭时不显示历史且不新增记录，不清空已有历史。[商业推广](app/src/main/kotlin/com/redstar/redefinencm/PromoSlim.kt) 分开控制冷启动请求、预取、返回前台广告、搜索推广与两种首页广告彩蛋。
+- [侧栏和我的](app/src/main/kotlin/com/redstar/redefinencm/DrawerSlim.kt) 过滤展示列表或快捷入口模型，保留原始偏好及歌单；[我的 RN 页面](app/src/main/kotlin/com/redstar/redefinencm/MineChoices.kt) 在原布局上处理，38、39 仅匹配已确认的游客列表，避免误删同名用户歌单。[搜索](app/src/main/kotlin/com/redstar/redefinencm/SearchChoices.kt) 区分搜索框、热搜榜、历史与结果；23 关闭时不显示历史且不新增记录，不清空已有历史。
+- [商业推广](app/src/main/kotlin/com/redstar/redefinencm/PromoSlim.kt) 涵盖冷、热开屏与预取、首页广告彩蛋和轮播、搜索弹窗与综合结果、评论与回复、每日推荐头图、歌单与榜单、侧栏和「我的」、播放页引导及 MV 相关视频。新增规则依据 9.6.43 / 9.6.48 的 [APK 静态分析](docs/AD_PLACEMENTS.md)，还未实机验证。部分规则仅过滤显示数据，不阻止下载。
 - [业务开关](app/src/main/kotlin/com/redstar/redefinencm/BusinessChoices.kt) 针对同包明确的页面跳转，不禁用共享 RN 容器、系统功能或整个 SDK。44 保留登录、验证、支付、隐私等必要网页；52、53 仅停用已识别的美颜与直播会话入口；55 不拦截厂商代发通知；60 不会禁用系统蓝牙。动态下发的其他入口可能不在规则内。
 - 官网 9.6.43 的 `NeteaseMusicWebView`、`LollipopFixedWebView` 直接继承系统 `android.webkit.WebView`，没有再打包一个可移除的网页内核。[网页预热](app/src/main/kotlin/com/redstar/redefinencm/SystemWebView.kt) 分别控制播放模式与广告落地页的预热入口，不替换网页业务桥或修改系统 WebView 设置。
 

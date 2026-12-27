@@ -4,7 +4,10 @@ import android.app.Activity
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 
-/** Bind only dedicated commercial requests, never the common network client or startup task runner. */
+internal fun SlimGates.promo(id: String, title: String, evidence: String) =
+    blocked("promo.$id", "商业推广", title, evidence)
+
+/** Bind only dedicated commercial placements, never the common network client or startup task runner. */
 internal fun installPromoSlim(loader: ClassLoader, gates: SlimGates) {
     val flag = java.lang.Boolean.TYPE
     val activity = Activity::class.java
@@ -16,21 +19,24 @@ internal fun installPromoSlim(loader: ClassLoader, gates: SlimGates) {
         } catch (_: LinkageError) { }
     }
     fun Method.skip(id: String, title: String, evidence: String) {
-        gates.before(this) { _, _ -> gates.blocked("promo.$id", "商业推广", title, evidence) }
+        gates.before(this) { _, _ -> gates.promo(id, title, evidence) }
     }
 
-    // 9.6.43: both cold startup variants take (shouldRequestLoadingAd, shouldWaitSlogan).
-    // Preserve the native no-ad branch, navigation and the original wait flag. Do not skip
-    // AdColdBootEntranceTask or LoadingManager.a0(), which also perform non-ad startup work.
+    // a0 → V/X (9.6.43), Y → S/V (9.6.48). Validate a whole family before binding
+    // either branch. V alone is ambiguous. Never skip the startup task or its navigation.
     bind("module.ad.LoadingAdManager\$LoadingManager") { manager ->
-        manager.entry("a0")
-        manager.entry("O", flag, hidden = true)
-        manager.entry("d0", flag, flag, flag, hidden = true)
-        val paths = listOf("V", "X").map { manager.entry(it, flag, flag, hidden = true) }
+        fun family(start: String, fetch: String, jump: String, first: String, second: String): List<Method> {
+            manager.entry(start)
+            manager.entry(fetch, flag, hidden = true)
+            manager.entry(jump, flag, flag, flag, hidden = true)
+            return listOf(first, second).map { manager.entry(it, flag, flag, hidden = true) }
+        }
+        val paths = slimSignature { family("Y", "N", "b0", "S", "V") }
+            ?: family("a0", "O", "d0", "V", "X")
+        val evidence = "LoadingManager.${paths.joinToString("/") { it.name }} · shouldRequestLoadingAd"
         for (path in paths) gates.replaceArgs(path) { _, args ->
             if (args.size == 2 && args[0] == true && args[1] is Boolean &&
-                gates.blocked("promo.cold_request", "商业推广", "冷启动开屏广告请求",
-                    "LoadingManager.V/X · shouldRequestLoadingAd")) listOf(false, args[1]) else null
+                gates.promo("cold_request", "冷启动开屏广告请求", evidence)) listOf(false, args[1]) else null
         }
     }
     // Leave the startup framework's registration and lifecycle observers alone. t only
@@ -67,12 +73,11 @@ internal fun installPromoSlim(loader: ClassLoader, gates: SlimGates) {
         full.skip("full_egg", "首页联动广告彩蛋", "LinkAdTask · action_check_ad_full_egg_state")
         spin.skip("rotate_gallery", "首页旋转广告彩蛋", "AdRotateGalleryTask · action_check_ad_rotate_gallery")
     }
+    installSearchResults(loader, gates)
+    installFeedAds(loader, gates)
+    installPlaylistAds(loader, gates)
 }
 
 private fun Class<*>.entry(name: String, vararg args: Class<*>, static: Boolean = false,
-                           hidden: Boolean = false): Method = getDeclaredMethod(name, *args).also {
-    val mods = it.modifiers
-    require(it.returnType == Void.TYPE && Modifier.isStatic(mods) == static &&
-        (if (hidden) Modifier.isPrivate(mods) else Modifier.isPublic(mods)) &&
-        !Modifier.isNative(mods) && !Modifier.isAbstract(mods))
-}
+                            hidden: Boolean = false): Method =
+    slimMethod(name, Void.TYPE, *args, static = static, hidden = hidden)

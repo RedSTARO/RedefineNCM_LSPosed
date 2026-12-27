@@ -9,7 +9,7 @@ private const val NCM = "com.netease.cloudmusic."
 private const val HINT = NCM + "module.hint."
 private const val SEARCH_AD = NCM + "music.biz.search.start.rnview.RNSearchAdView"
 
-// ia0.o0.o registers these exact custom templates. Do not match arbitrary text, position,
+// ia0.o0.o / y90.o0.o register these exact custom templates. Do not match arbitrary text, position,
 // generic toasts, menu buttons, the AI DJ switch itself or account/entitlement templates.
 private val playerGuides = mapOf(
     "AIDJSwitchGuideView" to ("aidj" to "AI DJ 切换引导"),
@@ -31,6 +31,22 @@ private inline fun optionalGuide(block: () -> Unit) {
     try { block() } catch (_: ReflectiveOperationException) { } catch (_: LinkageError) { }
 }
 
+private inline fun SlimGates.dropGuide(key: String, channel: () -> Any?): Boolean = when (key) {
+    "PlayerAdMenuView" -> promo("player_menu", "播放页菜单广告", key)
+    "playViewAdDialog", "playViewAdDialogExternal" -> promo("player_dialog", "播放页广告弹窗", key)
+    "playerVinylBottomRightAdYunbei", "playerVinylBottomRightAdContract" ->
+        promo("player_vinyl", "唱片右下角广告", key)
+    // These are separate from adMotivationCountdown (an existing reward's status).
+    "PlayerIncentiveAdView", "incentiveAdGuide" -> off(46)
+    "MineNavRightAdItemView" -> promo("mine_title", "我的页右上角广告", key)
+    // The same view also carries ordinary navigation. Check the host's isAdChannel key.
+    "HomeNavRightItemView" -> channel() == "homeRightItemAdRcmd" &&
+        promo("home_title", "首页右上角广告", "HomeNavRightItemView · homeRightItemAdRcmd")
+    else -> playerGuides[key]?.let { (id, title) ->
+        blocked("player.$id", "播放页", title, "HintTemplate · $key")
+    } == true
+}
+
 internal fun installGuideSlim(loader: ClassLoader, gates: SlimGates) {
     val string = String::class.java
     optionalGuide {
@@ -41,10 +57,19 @@ internal fun installGuideSlim(loader: ClassLoader, gates: SlimGates) {
         val extra = template.getMethod("getExtraJSON")
         if (getTemplate.returnType != template || type.returnType != string ||
             extra.returnType != JSONObject::class.java) return@optionalGuide
-        val dispatch = loader.loadClass("ia0.n").getDeclaredMethod("w", Context::class.java,
-            string, ArrayList::class.java, WeakReference::class.java, Boolean::class.javaPrimitiveType!!,
-            Boolean::class.javaPrimitiveType!!, string)
-        if (dispatch.returnType != ArrayList::class.java || Modifier.isStatic(dispatch.modifiers)) return@optionalGuide
+        val dispatch = listOf("y90.n", "ia0.n").firstNotNullOfOrNull { name ->
+            slimSignature {
+                loader.loadClass(name).slimMethod("w", ArrayList::class.java, Context::class.java,
+                    string, ArrayList::class.java, WeakReference::class.java, java.lang.Boolean.TYPE,
+                    java.lang.Boolean.TYPE, string)
+            }
+        } ?: return@optionalGuide
+        val channel = slimSignature {
+            val data = loader.loadClass(HINT + "meta.HintData")
+            val read = hint.slimMethod("getData", data)
+            val json = data.slimMethod("getExtraJSON", JSONObject::class.java)
+            fun(item: Any?): Any? = read.invoke(item)?.let { (json.invoke(it) as? JSONObject)?.opt("channelCode") }
+        }
         // Filter before merging cached hints and creating views. Even an empty list must reach
         // the original dispatcher so its removal callbacks and per-scene state still run.
         gates.replaceArgs(dispatch) { _, args ->
@@ -53,11 +78,9 @@ internal fun installGuideSlim(loader: ClassLoader, gates: SlimGates) {
             source.forEachIndexed { index, item ->
                 val model = if (hint.isInstance(item)) getTemplate.invoke(item) else null
                 val key = if (model != null && type.invoke(model) == "2") {
-                    (extra.invoke(model) as? JSONObject)?.optString("viewType")
+                    (extra.invoke(model) as? JSONObject)?.opt("viewType") as? String
                 } else null
-                val guide = key?.let(playerGuides::get)
-                if (guide != null && gates.blocked("player.${guide.first}", "播放页", guide.second,
-                        "ia0.n.w · $key")) {
+                if (key != null && gates.dropGuide(key) { channel?.invoke(item) }) {
                     if (copy == null) copy = ArrayList<Any?>(source.subList(0, index))
                 } else copy?.add(item)
             }

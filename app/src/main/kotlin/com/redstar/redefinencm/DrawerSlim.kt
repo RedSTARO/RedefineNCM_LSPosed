@@ -159,16 +159,22 @@ private fun bindMineShortcuts(loader: ClassLoader, gates: SlimGates) {
 }
 
 private fun bindMineResources(loader: ClassLoader, gates: SlimGates) {
-    val model = loader.loadClass("ui2.g")
     val wrapper = loader.loadClass("$META.MyResourceDataList")
     val bean = loader.loadClass("$META.MyMusicResourceBean")
     val type = bean.instance("getResourceType", String::class.java)
     val resources = wrapper.instance("getResourceData", List::class.java)
     val constructor = wrapper.getConstructor(List::class.java)
-    model.instance("u2", wrapper)
-    // B3 publishes to both V3 and V4. Publish an empty wrapper when necessary so the host
+    val publish = slimSignature {
+        val model = loader.loadClass("mg2.g")
+        model.slimMethod("W1", wrapper)
+        model.slimMethod("d3", Void.TYPE, wrapper)
+    } ?: loader.loadClass("ui2.g").let { model ->
+        model.slimMethod("u2", wrapper)
+        model.slimMethod("B3", Void.TYPE, wrapper)
+    }
+    // B3 / d3 publishes to both V3 and V4. Publish an empty wrapper when necessary so the host
     // clears the previous banner; returning early would leave a stale card visible.
-    gates.replaceArgs(model.instance("B3", Void.TYPE, wrapper)) { _, args ->
+    gates.replaceArgs(publish) { _, args ->
         val value = args.singleOrNull()?.takeIf(wrapper::isInstance) ?: return@replaceArgs null
         val source = resources.invoke(value) as? List<*> ?: return@replaceArgs null
         val kept = source.filterNotTo(ArrayList()) { row ->

@@ -37,6 +37,23 @@ class PromoSlimTest {
         fun d(query: String) = true
     }
 
+    private class NewLoading {
+        fun Y() {}
+        private fun N(first: Boolean) {}
+        private fun b0(request: Boolean, slogan: Boolean, next: Boolean) {}
+        private fun S(request: Boolean, slogan: Boolean) {}
+        private fun V(request: Boolean, slogan: Boolean) {}
+        private fun X() {}
+    }
+
+    private class PartialLoading {
+        fun Y() {}
+        private fun N(first: Boolean) {}
+        private fun b0(request: Boolean, slogan: Boolean, next: Boolean) {}
+        private fun S(request: Boolean, slogan: Boolean) {}
+        private fun V(request: Boolean, slogan: Boolean) = true
+    }
+
     private class Capture : SlimGates {
         val ids = mutableListOf<String>()
         var off: String? = null
@@ -57,10 +74,10 @@ class PromoSlimTest {
         }
     }
 
-    private fun install(changed: Boolean = false): Capture {
+    private fun install(changed: Boolean = false, cold: Class<*> = Host::class.java): Capture {
         val loader = object : ClassLoader() {
             override fun loadClass(name: String): Class<*> = when (name.removePrefix("com.netease.cloudmusic.")) {
-                "module.ad.LoadingAdManager\$LoadingManager" -> if (changed) throw NoClassDefFoundError() else Host::class.java
+                "module.ad.LoadingAdManager\$LoadingManager" -> if (changed) throw NoClassDefFoundError() else cold
                 "module.ad.LoadingAdManager", "module.ad.b", "music.base.bridge.ad.a" -> Host::class.java
                 "music.biz.search.manager.SearchAdManager" -> if (changed) Changed::class.java else Host::class.java
                 else -> throw ClassNotFoundException(name)
@@ -95,6 +112,17 @@ class PromoSlimTest {
             capture.off = null
         }
         assertEquals(5, capture.ids.distinct().size)
+    }
+
+    @Test fun updatedColdPathsRequireBothVerifiedBranches() {
+        val capture = install(cold = NewLoading::class.java)
+        assertEquals(setOf("S", "V"), capture.edits.keys)
+        capture.off = "promo.cold_request"
+        for (edit in capture.edits.values) {
+            assertNull(edit(null, listOf(false, true)))
+            for (wait in listOf(false, true)) assertEquals(listOf(false, wait), edit(null, listOf(true, wait)))
+        }
+        assertTrue(install(cold = PartialLoading::class.java).edits.isEmpty())
     }
 
     @Test fun missingManagerOrChangedReturnTypeDoesNotSuppressTheOtherBindings() {

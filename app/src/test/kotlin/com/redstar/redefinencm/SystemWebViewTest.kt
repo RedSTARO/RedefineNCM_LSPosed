@@ -94,4 +94,13 @@ class SystemWebViewTest {
         install()
         assertTrue(hooks.isEmpty())
     }
+
+    @Test fun updatedPoolRequiresItsMatchingPayload() {
+        types["l40.l0"] = types.remove("v40.l0")!!
+        install()
+        assertEquals(listOf("init"), hooks.keys.map { it.name })
+        types["e20.g1"] = types.remove("o20.g1")!!
+        install()
+        assertEquals(setOf("init", "o"), hooks.keys.map { it.name }.toSet())
+    }
 }

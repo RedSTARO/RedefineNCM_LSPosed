@@ -126,23 +126,23 @@ internal fun installSystemWebView(loader: ClassLoader, gates: SlimGates) {
         }
     }
 
-    // classes16 LoadingAdFragment.Ud -> classes18 v40.l0.o: checks AdInfo, config
-    // ad#enableAdWebViewPreload and the URL before scheduling a speculative WebView. Gate only
-    // that entry, not the shared config getter, the pool acquisition or the ad display itself.
+    // LoadingAdFragment.Ud → v40.l0.o (9.6.43), ed → l40.l0.o (9.6.48). Never
+    // intercept the shared config getter, pool acquisition or on-demand page creation.
     webSignature {
-        val pool = loader.loadClass("v40.l0")
-        val input = loader.loadClass("o20.g1")
         val ad = loader.loadClass("$HOST_CODE.module.ad.meta.AdInfo")
-        val preload = pool.getDeclaredMethod("o", Context::class.java, input)
-        val acquire = pool.getDeclaredMethod("b")
-        if (input.isInterface && input.isAssignableFrom(ad) && acquire.returnType == web &&
-            !Modifier.isStatic(acquire.modifiers) && preload.returnType == Void.TYPE &&
-            Modifier.isPublic(preload.modifiers) && Modifier.isStatic(preload.modifiers)) {
-            gates.before(preload) { _, args ->
-                args.getOrNull(0) is Context && ad.isInstance(args.getOrNull(1)) &&
-                    gates.blocked("web.ad_preload", "网页预热", "广告落地页预热",
-                        "LoadingAdFragment.Ud → v40.l0.o · ad#enableAdWebViewPreload")
+        val preload = listOf("l40.l0" to "e20.g1", "v40.l0" to "o20.g1").firstNotNullOfOrNull { (owner, type) ->
+            slimSignature {
+                val pool = loader.loadClass(owner)
+                val input = loader.loadClass(type)
+                require(input.isInterface && input.isAssignableFrom(ad))
+                pool.slimMethod("b", web)
+                pool.slimMethod("o", Void.TYPE, Context::class.java, input, static = true)
             }
+        } ?: return@webSignature
+        gates.before(preload) { _, args ->
+            args.getOrNull(0) is Context && ad.isInstance(args.getOrNull(1)) &&
+                gates.blocked("web.ad_preload", "网页预热", "广告落地页预热",
+                    "LoadingAdFragment · ad#enableAdWebViewPreload")
         }
     }
 }

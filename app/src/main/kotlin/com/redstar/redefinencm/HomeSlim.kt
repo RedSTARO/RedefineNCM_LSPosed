@@ -1,22 +1,30 @@
 package com.redstar.redefinencm
 
-import java.lang.reflect.Modifier
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** DiscoveryBlockData.fromJson passes only its `blocks` array here, before the host schedules
  * one Future per card. Do not change the response, the cached array, pagination or tab data. */
 internal fun installHomeSlim(loader: ClassLoader, gates: SlimGates) {
-    val parse = try {
-        val parser = loader.loadClass("tl.o")
-        val block = loader.loadClass("$HOST_CODE.discovery.data.meta.block.DiscoveryBlock")
-        val one = parser.getDeclaredMethod("m", JSONObject::class.java, java.lang.Boolean.TYPE)
-        if (one.returnType != block || Modifier.isStatic(one.modifiers)) return
-        parser.getDeclaredMethod("n", JSONArray::class.java, java.lang.Boolean.TYPE).also {
-            if (it.returnType != List::class.java || Modifier.isStatic(it.modifiers)) return
+    val flag = java.lang.Boolean.TYPE
+    listOf("ll.o", "tl.o").firstNotNullOfOrNull { name ->
+        slimSignature {
+            val parser = loader.loadClass(name)
+            val block = loader.loadClass("$HOST_CODE.discovery.data.meta.block.DiscoveryBlock")
+            parser.slimMethod("m", block, JSONObject::class.java, flag)
+            parser.slimMethod("n", List::class.java, JSONArray::class.java, flag)
         }
-    } catch (_: ReflectiveOperationException) { return } catch (_: LinkageError) { return }
-    gates.replaceArgs(parse) { _, args -> filteredHomeArgs(args, gates) }
+    }?.let { parse -> gates.replaceArgs(parse) { _, args -> filteredHomeArgs(args, gates) } }
+
+    // The Luna parser serves discovery and search. Bind once, including in hard-slim builds.
+    listOf("is.a", "qs.a").firstNotNullOfOrNull { name ->
+        slimSignature {
+            val parser = loader.loadClass(name)
+            val page = loader.loadClass("$HOST_CODE.dsl.container.data.MixContainerData")
+            parser.slimMethod("a", loader.loadClass("com.netease.luna.cm.container.Block"), JSONObject::class.java)
+            parser.slimMethod("h", page, JSONObject::class.java, flag)
+        }
+    }?.let { parse -> gates.replaceArgs(parse) { _, args -> filteredMixArgs(args, gates) } }
 }
 
 // Identifiers are DiscoveryBlock constants, including the original HOMPAGE spelling. Neither
@@ -103,14 +111,19 @@ private fun JSONObject.blockedHomeCard(gates: SlimGates): Boolean {
 internal fun filteredHomeArgs(args: List<Any?>, gates: SlimGates): List<Any?>? {
     if (args.size != 2 || args[1] !is Boolean) return null
     val source = args[0] as? JSONArray ?: return null
+    return source.withoutRows { it.blockedHomeCard(gates) }?.let { listOf(it, args[1]) }
+}
+
+/** Copy only on the first removal. Preserve unknown values, order and host object identities. */
+internal inline fun JSONArray.withoutRows(drop: (JSONObject) -> Boolean): JSONArray? {
     var kept: JSONArray? = null
-    for (i in 0 until source.length()) {
-        val block = source.opt(i)
-        if ((block as? JSONObject)?.blockedHomeCard(gates) == true) {
+    for (i in 0 until length()) {
+        val block = opt(i)
+        if (block is JSONObject && drop(block)) {
             if (kept == null) kept = JSONArray().also { copy ->
-                for (j in 0 until i) copy.put(source.opt(j))
+                for (j in 0 until i) copy.put(opt(j))
             }
         } else kept?.put(block)
     }
-    return kept?.let { listOf(it, args[1]) }
+    return kept
 }

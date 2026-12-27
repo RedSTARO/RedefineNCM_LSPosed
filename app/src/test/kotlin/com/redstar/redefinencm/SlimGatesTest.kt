@@ -107,6 +107,35 @@ class SlimGatesTest {
         assertSame(data, invoke("list") { data })
     }
 
+    @Test fun explicitNullResultIsOptInAndNeverReplaysTheHost() {
+        val host = Host::class.java
+        gates.dropResult(host.getMethod("enabled")) { true }
+        assertFalse(hooks.containsKey("enabled"))
+        val data = Host().list()
+        var calls = 0
+        var checks = 0
+        gates.dropResult(host.getMethod("list")) {
+            checks++
+            if (it !== data) error("unrecognized")
+            gates.blocked("promo.sidebar_card", "商业推广", "侧栏内嵌广告", "VipItem.getSidebarAdItem")
+        }
+        fun run(value: Any?) = invoke("list") { calls++; value }
+        assertSame(data, run(data))
+        store.setChoice(45, true)
+        assertNull(run(data))
+        assertNull(run(null))
+        val unknown = listOf("unknown")
+        assertSame(unknown, run(unknown))
+        store.reset()
+        assertSame(data, run(data))
+        val failure = IllegalStateException("host")
+        assertSame(failure, assertThrows(IllegalStateException::class.java) {
+            invoke("list") { calls++; throw failure }
+        })
+        assertEquals(6, calls)
+        assertEquals(4, checks)
+    }
+
     @Test fun allChoicesAreIndependentPersistentAndResettableBeforeDiscovery() {
         assertEquals((1..60).toList(), slimChoices.map { it.number })
         for (choice in slimChoices) {

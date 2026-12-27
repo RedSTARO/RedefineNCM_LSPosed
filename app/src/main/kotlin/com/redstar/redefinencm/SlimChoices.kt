@@ -35,7 +35,7 @@ internal val slimChoices = listOf(
     SlimChoice(39, "听歌排行"), SlimChoice(40, "创建、收藏与导入歌单"), SlimChoice(41, "私人云盘"),
     SlimChoice(42, "上新标识与营销红点"), SlimChoice(43, "账户登录入口", "仅控制入口，不退出账号"),
     SlimChoice(44, "内置网页与预热", "保留验证、登录与支付所需的独立页面"),
-    SlimChoice(45, "广告与商业推广", "含开屏、预取、搜索推广和广告彩蛋；重启后完整生效"),
+    SlimChoice(45, "广告与商业推广", "含开屏、首页、搜索、评论、日推、歌单、播放页和侧栏广告；重启后完整生效"),
     SlimChoice(46, "激励广告入口", "关闭不授予任何奖励"), SlimChoice(47, "K 歌和歌房"),
     SlimChoice(48, "游戏中心和音乐小程序"), SlimChoice(49, "商城与商品推荐"),
     SlimChoice(50, "个性装扮与皮肤商城"), SlimChoice(51, "视频拍摄、剪辑和发布"),

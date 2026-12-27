@@ -81,6 +81,48 @@ class HomeChoicesTest {
         assertEquals(4, blocks.length())
     }
 
+    @Test fun nativeBannerDropsOnlyMarkedSlidesAndRemovesAnEmptyAdBlock() {
+        val seen = mutableListOf<String>()
+        val gates = object : SlimGates {
+            override fun blocked(id: String, group: String, title: String, evidence: String): Boolean {
+                seen.add(id)
+                assertFalse("private" in evidence)
+                return id == "promo.home_banner"
+            }
+        }
+        fun block(kind: String, rows: JSONArray) = JSONObject()
+            .put("nativeConfig", JSONObject().put("showType", kind))
+            .put("nativeData", JSONObject().put("banners", rows).put("more", true))
+        val music = JSONObject().put("title", "广告").put("adid", "null")
+        val ad = JSONObject().put("adid", "private")
+        val slides = JSONArray().put(music).put(ad).put(JSONObject().put("adid", ""))
+            .put(JSONObject().put("adid", 84)).put(JSONObject.NULL).put(JSONObject().put("adid", JSONObject.NULL))
+        val other = block("OTHER_BANNER", slides)
+        val source = JSONArray().put(block("RECOMMEND_BANNER", slides)).put(other)
+            .put(block("RECOMMEND_OPERATE_BANNER", JSONArray().put(ad)))
+            .put(block("RECOMMEND_NEW_USER_BANNER", JSONArray().put(ad)))
+            .put(block("DISCOVERY_BANNER", JSONArray().put(ad)))
+        val args = listOf(JSONObject().put("blocks", source).put("cursor", 7), false)
+        assertNull(filteredMixArgs(args, Flags()))
+        val next = filteredMixArgs(args, gates)!!
+        assertEquals(false, next[1])
+        val page = next.first() as JSONObject
+        assertEquals(7, page.getInt("cursor"))
+        val kept = page.getJSONArray("blocks")
+        assertEquals(2, kept.length())
+        assertSame(other, kept.get(1))
+        val data = kept.getJSONObject(0).getJSONObject("nativeData")
+        assertTrue(data.getBoolean("more"))
+        val banners = data.getJSONArray("banners")
+        assertEquals(4, banners.length())
+        assertSame(music, banners.get(0))
+        assertTrue(banners.isNull(2))
+        assertEquals(6, slides.length())
+        assertEquals(5, source.length())
+        assertEquals(setOf("promo.home_banner"), seen.toSet())
+        assertNull(filteredMixArgs(next, gates))
+    }
+
     @Test fun sectionRulesWorkForBothParsersButIgnoreTracksAndOtherPages() {
         val playlist = JSONObject().put("showType", "HOMEPAGE_SLIDE_PLAYLIST").put("blockCode", "HOMEPAGE_BLOCK_PLAYLIST_RCMD")
         val legacy = JSONArray().put(playlist)

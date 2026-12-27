@@ -44,14 +44,6 @@ internal fun installHomeChoices(loader: ClassLoader, gates: SlimGates) {
             }
         }
     }
-    // MixContainerData is distinct from DiscoveryBlockData. Both discovery and search use h;
-    // apply both predicates before it starts one coroutine per block, with one argument hook.
-    homeBinding {
-        val parser = loader.loadClass("qs.a")
-        val method = parser.getDeclaredMethod("h", JSONObject::class.java, Boolean::class.javaPrimitiveType)
-        if (method.returnType.name != "$HOST_CODE.dsl.container.data.MixContainerData" || Modifier.isStatic(method.modifiers)) return@homeBinding
-        gates.replaceArgs(method) { _, args -> filteredMixArgs(args, gates) }
-    }
 }
 
 internal data class DiscoveryChoice(val code: String, val title: String, val type: String) {
@@ -86,7 +78,7 @@ internal fun <T> filterDiscoveryTabs(source: List<T>, gates: SlimGates, read: (T
     return kept
 }
 
-private fun JSONObject.copyReplacing(key: String, replacement: Any): JSONObject {
+internal fun JSONObject.copyReplacing(key: String, replacement: Any): JSONObject {
     val copy = JSONObject()
     for (name in keys()) copy.put(name, if (name == key) replacement else get(name))
     return copy
@@ -116,6 +108,21 @@ internal fun JSONObject.blockedHomeSection(gates: SlimGates): Boolean {
 
 private fun JSONObject.filteredMixBlock(gates: SlimGates): JSONObject? {
     if (blockedMixSearchCard(this, gates)) return null
+    // RecommendFragment$a, MixSearchFragment$h and FeatureFragment$g ultimately use n8.
+    // Match Banner.isAdBanner; music and editorial slides share the same arrays.
+    when (optJSONObject("nativeConfig")?.opt("showType")) {
+        "RECOMMEND_BANNER", "RECOMMEND_OPERATE_BANNER", "RECOMMEND_NEW_USER_BANNER", "DISCOVERY_BANNER" -> {
+            val data = optJSONObject("nativeData") ?: return this
+            val banners = data.optJSONArray("banners") ?: return this
+            val kept = banners.withoutRows { row ->
+                val id = row.opt("adid")
+                val ad = id is Number || (id is String && id.isNotEmpty() && id != "null")
+                ad && gates.promo("home_banner", "推荐与搜索轮播广告", "nativeData.banners · Banner.isAdBanner")
+            } ?: return this
+            if (kept.length() == 0) return null
+            return copyReplacing("nativeData", data.copyReplacing("banners", kept))
+        }
+    }
     val position = opt("positionCode") as? String ?: return this
     if (!position.startsWith("PAGE_RECOMMEND_") || position.startsWith("PAGE_RECOMMEND_SEARCH_")) return this
     val dsl = optJSONObject("dslData")

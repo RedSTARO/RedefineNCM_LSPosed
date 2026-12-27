@@ -74,14 +74,6 @@ internal fun installSearchChoices(loader: ClassLoader, gates: SlimGates) {
         val save = loader.loadClass("yo1.e").getDeclaredMethod("g", loader.loadClass(SEARCH + "meta.SearchHistory"))
         if (save.returnType == Void.TYPE) gates.before(save) { _, _ -> gates.off(23) }
     }
-    searchBinding {
-        val parser = loader.loadClass("ln1.c")
-        val string = String::class.java
-        val parse = parser.getDeclaredMethod("b", JSONArray::class.java, string, string, string)
-        if (parse.returnType == List::class.java && !Modifier.isStatic(parse.modifiers)) {
-            gates.replaceArgs(parse) { _, args -> filteredSearchResults(args, gates) }
-        }
-    }
     searchBinding { bindResultTabs(loader, gates) }
     searchBinding {
         val scroll = loader.loadClass("com.facebook.react.views.scroll.ReactHorizontalScrollView")
@@ -116,24 +108,35 @@ internal fun filterHotRank(row: ViewGroup, off: Boolean, folded: MutableMap<View
     }
 }
 
-// ln1.c.b forwards each block to ln1.b$a.c. Do not inspect the query, trace IDs or resources.
+// One binding for 27, 28 and ads. wm1.c also exists in 9.6.43 but is a follow control.
+internal fun installSearchResults(loader: ClassLoader, gates: SlimGates) {
+    val string = String::class.java
+    val parse = listOf("wm1.c", "ln1.c").firstNotNullOfOrNull { name ->
+        slimSignature {
+            val parser = loader.loadClass(name)
+            val response = loader.loadClass(SEARCH + "complex.data.SearchComplexResponse")
+            parser.slimMethod("a", response, JSONObject::class.java, string)
+            parser.slimMethod("b", List::class.java, JSONArray::class.java, string, string, string)
+        }
+    } ?: return
+    gates.replaceArgs(parse) { _, args -> filteredSearchResults(args, gates) }
+}
+
+// Do not inspect the query, trace IDs or nested resources.
 internal fun filteredSearchResults(args: List<Any?>, gates: SlimGates): List<Any?>? {
-    val source = args.firstOrNull() as? JSONArray ?: return null
+    if (args.size != 4) return null
+    val source = args[0] as? JSONArray ?: return null
     val media = gates.off(27)
     val music = gates.off(28)
-    if (!media && !music) return null
-    var output: JSONArray? = null
-    for (i in 0 until source.length()) {
-        val drop = when (source.optJSONObject(i)?.opt("blockCode")) {
+    val output = source.withoutRows { row ->
+        when (row.opt("blockCode")) {
+            "search_block_ad" -> gates.promo("search_result", "搜索综合结果广告", "blockCode · search_block_ad")
             "search_block_video", "search_block_live", "search_block_mlog", "search_block_note" -> media
             "search_block_song", "search_block_song_rec", "search_block_hot_result_related_resources_song",
             "search_block_album", "search_block_artist", "search_block_artist_card", "search_block_artist_rec",
             "search_block_playlist", "search_block_local_song", "search_block_local_album", "search_block_local_playlist" -> music
             else -> false
         }
-        if (drop) {
-            if (output == null) output = JSONArray().also { copy -> for (j in 0 until i) copy.put(source.opt(j)) }
-        } else output?.put(source.opt(i))
     }
     return output?.let { kept -> args.toMutableList().apply { this[0] = kept } }
 }

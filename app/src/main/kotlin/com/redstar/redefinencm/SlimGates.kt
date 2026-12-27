@@ -17,7 +17,26 @@ internal interface SlimGates {
     fun override(method: Method, intercept: (Any?, List<Any?>) -> Any?) {}
     fun replaceArgs(method: Method, intercept: (Any?, List<Any?>) -> List<Any?>?) {}
     fun filterResult(method: Method, filter: (Any?) -> Any?) {}
+    fun dropResult(method: Method, drop: (Any) -> Boolean) {}
 }
+
+// Obfuscated names can resolve to unrelated classes in the other APK. Try the next
+// candidate on a signature mismatch, not just on ClassNotFoundException.
+internal inline fun <T> slimSignature(lookup: () -> T): T? = try {
+    lookup()
+} catch (_: ReflectiveOperationException) { null }
+catch (_: IllegalArgumentException) { null }
+catch (_: SecurityException) { null }
+catch (_: LinkageError) { null }
+
+internal fun Class<*>.slimMethod(name: String, result: Class<*>, vararg args: Class<*>,
+                               static: Boolean = false, hidden: Boolean = false): Method =
+    getDeclaredMethod(name, *args).also {
+        val mods = it.modifiers
+        require(it.returnType == result && Modifier.isStatic(mods) == static &&
+            (if (hidden) Modifier.isPrivate(mods) else Modifier.isPublic(mods)) &&
+            !Modifier.isNative(mods) && !Modifier.isAbstract(mods))
+    }
 
 internal data class SlimItem(
     val id: String, val group: String, val title: String, val evidence: String,
@@ -32,6 +51,12 @@ internal data class SlimItem(
         id == "search.start_ad" -> "广告参数绑定前"
         id == "search.bar_keyword" -> "热词刷新前"
         id == "promo.full_egg" || id == "promo.rotate_gallery" -> "活动检查前"
+        id == "promo.banner_refresh" || id == "promo.comment_request" -> "请求前"
+        id == "promo.home_banner" || id == "promo.search_result" -> "卡片解析前"
+        id == "promo.home_link" || id == "promo.comment_exposure" -> "列表插入前"
+        id == "promo.sidebar_card" || id == "promo.related_video" || id == "promo.daily_header" ||
+            id == "promo.playlist_link" || id == "promo.playlist_guide" || id == "promo.ranking_header" -> "广告绑定前"
+        id.startsWith("promo.player_") || id == "promo.home_title" || id == "promo.mine_title" -> "引导创建前"
         else -> "业务调用前"
     }
 
@@ -227,6 +252,16 @@ internal class HookGates(
         bind(method) { chain ->
             val original = chain.proceed()
             attempt { filter(original) }?.takeIf { method.returnType.accepts(it) } ?: original
+        }
+    }
+
+    // filterResult deliberately treats null as "keep original". Only opt in here for
+    // nullable host results whose callers explicitly handle a missing placement.
+    override fun dropResult(method: Method, drop: (Any) -> Boolean) {
+        if (method.returnType.isPrimitive) return
+        bind(method) { chain ->
+            val original = chain.proceed()
+            if (original != null && attempt { drop(original) } == true) null else original
         }
     }
 
