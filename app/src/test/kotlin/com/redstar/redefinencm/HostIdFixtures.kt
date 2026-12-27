@@ -26,6 +26,7 @@ internal fun applyHostIdFixtures() {
     MINE_PROXY = 0x7f0924a4
     DRAWER = 0x7f091fcf
     DRAWER_PANEL = 0x7f091fdb
+    DRAWER_ACCOUNT = 0x7f091fce
     VIDEO_CONTAINER = 0x7f091fd3
     MAIN_FRAME = 0x7f091fd1
     PAGE_OVERLAY = 0x7f091fd5

@@ -265,8 +265,17 @@ class NcmModule : XposedModule() {
                     optional("Home features") { installHomeSlim(loader, gates) }
                     optional("Bottom tabs") { installBottomTabs(loader, gates, store.bottomTabs) }
                     optional("Drawer features") { installDrawerSlim(loader, gates) }
+                    optional("Drawer promotions") { store.drawerPromos = installDrawerPromos(loader, gates) }
                     optional("Player and search features") { installGuideSlim(loader, gates) }
                     optional("Promotions") { installPromoSlim(loader, gates) }
+                    optional("RN batches") {
+                        val batch = loader.loadClass("com.facebook.react.uimanager.UIViewOperationQueue\$3")
+                        batch.getDeclaredField("val\$batchedOperations")
+                        gates.after(batch.getDeclaredMethod("run")) { _, _ ->
+                            store.minePage?.get()?.onBatch()
+                            store.drawerPromos?.onBatch()
+                        }
+                    }
                     if (!store.hardSlim) {
                         optional("Business routes") {
                             installBusinessChoices(owner, store) { method, interceptor ->
@@ -275,11 +284,6 @@ class NcmModule : XposedModule() {
                         }
                         optional("Home choices") { installHomeChoices(loader, gates) }
                         optional("Guest choices") { installGuestChoices(loader, gates) }
-                        optional("Mine RN batches") {
-                            val batch = loader.loadClass("com.facebook.react.uimanager.UIViewOperationQueue\$3")
-                            batch.getDeclaredField("val\$batchedOperations")
-                            gates.after(batch.getDeclaredMethod("run")) { _, _ -> store.minePage?.get()?.onBatch() }
-                        }
                         optional("Search choices") { installSearchChoices(loader, gates) }
                         optional("Engine choices") { installEngineChoices(loader, gates) }
                         optional("Marketing choices") { installMarketingChoices(loader, gates) }

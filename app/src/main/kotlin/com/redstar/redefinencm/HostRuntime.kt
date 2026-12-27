@@ -47,6 +47,7 @@ internal class HostRuntime(
 
     init {
         settingsSync?.onChanged = {
+            slim?.drawerPromos?.onBatch()
             val current = front
             if (current != null && current.needsSession != Options.load(current.activity).player && !current.usesNative) {
                 stop()

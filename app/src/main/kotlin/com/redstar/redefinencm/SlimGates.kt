@@ -54,6 +54,7 @@ internal data class SlimItem(
         id == "promo.banner_refresh" || id == "promo.comment_request" -> "请求前"
         id == "promo.home_banner" || id == "promo.search_result" -> "卡片解析前"
         id == "promo.home_link" || id == "promo.comment_exposure" -> "列表插入前"
+        id == "promo.sidebar_offer" || id == "promo.sidebar_caption" -> "侧栏菜单更新时"
         id == "promo.sidebar_card" || id == "promo.related_video" || id == "promo.daily_header" ||
             id == "promo.playlist_link" || id == "promo.playlist_guide" || id == "promo.ranking_header" -> "广告绑定前"
         id.startsWith("promo.player_") || id == "promo.home_title" || id == "promo.mine_title" -> "引导创建前"
@@ -77,6 +78,7 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
     private val disabled = MutableStateFlow(disabledFlags(prefs.all))
     val disabledChoices = disabled.asStateFlow()
     var minePage: java.lang.ref.WeakReference<MineHeader>? = null
+    var drawerPromos: DrawerPromos? = null
     fun off(number: Int) = number in disabled.value
     val bottomTabs = BottomTabs(context, hardSlim, disabled.value)
     var onDiscovery: (() -> Unit)? = null

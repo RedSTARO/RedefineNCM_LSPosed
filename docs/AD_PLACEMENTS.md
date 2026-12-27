@@ -1,6 +1,6 @@
-# 广告位静态核对（2026-12-27）
+# 广告位静态核对与实机调试（2026-12-27）
 
-仅分析本地 `com.netease.cloudmusic` 安装包，未安装、启动或连接设备。用 `android analyze --analysis=basic` 核对版本，读取各 DEX 的方法定义、访问标志、常量和调用引用，再反汇编入口及其调用方。两版分别核对了 61 个相关方法的签名（包括辅助方法，并非 61 个广告位）。没有把宿主包、反汇编文件或响应样本加入仓库。
+第一轮仅分析本地 `com.netease.cloudmusic` 安装包。用 `android analyze --analysis=basic` 核对版本，读取各 DEX 的方法定义、访问标志、常量和调用引用，再反汇编入口及其调用方。两版分别核对了 61 个相关方法的签名（包括辅助方法，并非 61 个广告位）。没有把宿主包、反汇编文件或响应样本加入仓库。
 
 | 版本 | versionCode | APK SHA-256 |
 | --- | --- | --- |
@@ -34,15 +34,22 @@
 - **歌单**：普通歌单走 Link。`LunaPlaylistDSLAdLinkView.init` 已创建子视图，单纯跳过绑定可能留下旧卡片；因此仅在 `onBindData` 的 `value.showType=AD` 时折叠专用原控件、跳过本次广告绑定。下次非广告、识别失败或允许时恢复模块改动的可见性。不碰 `LunaPlaylistDSLLinkView`。RN 和旧版路径的 `PLResourceGuideUIController$a.b` 只把 `isAd()` 的结果换成宿主自带的无效空配置，避免空引用触发重取。
 - **官方榜单**：`PLResourceGuideUIController.f(long)` 的专用解析回调经 `g(JSONObject)` 返回响应。仅在成功响应的副本中去掉 `data.adResource` 及 `commonResourceList` 里 `showType=AD` 的项；其余轮播资源、返回码及外层字段不变。
 
-## 验证边界
+## 9.6.48 实机调试
 
-离线 JVM / Robolectric 使用测试模型验证反射匹配、同名冲突、开关与细项、混排过滤、空结果、复用恢复及异常时原调用只执行一次。Linux ARM64 按仓库脚本排除依赖原生绘制的 `PlayerScreenTest`。本次三模块测试报告合计 381 项通过，其中 44 项来自广告和精简相关测试类。Debug 构建和打包校验通过，`:app:lintDebug` 报告 0 错误、52 警告、3 提示。
+设备为 Android 17 / SDK 37，LSPosed 2.2.3，1672×2364，440 dpi。宿主摘要与上表 9.6.48 一致。保留已有设置，45、46 均已关闭。
+
+- **命中回传**：之前 45 停用时在登记细项前就返回，导致过滤生效与否无法从细项判断。修复后从桌面别名冷启动进入 `MainActivity`，配置修订号和回执均为 6，实际记录到 `promo.cold_request`、`promo.full_egg` 和 `promo.rotate_gallery`。这些记录说明进入了拦截分支，不代表服务器下发过素材。
+- **页面与返回**：首页 → 每日推荐 → 歌曲更多菜单 → 评论，展开回复、切换最热和最新、滚动两次，再逐级返回日推和首页。首页 → 搜索起始页 → 排行榜 → 飙升榜再返回；`billboardTitleSponsor` 当时是网易云标识，不能直接隐藏该控件。另检查了「我的」和返回推荐页。这些路径可用，但未收到日推、评论、榜单广告位的命中回执，不能算已验证对应广告被拦截。
+- **侧栏残留**：`rn-sidebar` 自行生成 `DC_FlatList`，不经过原生侧栏展示列表。仅在 `mainDrawerContainer → mainAccountContainer → rn_root_view → rn_content` 下处理匹配的菜单；使用 RN 自己的行索引读取已裁剪行，保留点击监听和子项顺序。关闭、移除或布局不符时还原。首版实测 `promo.sidebar_offer` 和 `promo.sidebar_caption` 命中，低价推广行和云贝兑换副标题消失，会员中心、消息和云贝仍在；滚动后点击上移的「设置」能正常进入「播放与下载」「通用」所在页面。
+- **重开复现与最终安装**：从设置返回再打开侧栏，促销副标题轮换后，首版漏掉只剩「1分钱领会员」的行。最终改为在限定布局中匹配完整行标题，并补充无副标题的复用测试。最终调试模块 SHA-256 `af3849492da5cf8965c34a1421a09bb27d5f54fc3ee63b505a9165a2dda9f2a1`，已覆盖安装并比对设备端摘要。因正在播放，最后按要求只安装，未重启宿主，最终版的重开场景仍待实机复验。
+
+## 离线测试及未验证项
+
+离线 JVM / Robolectric 使用测试模型验证反射匹配、同名冲突、开关与细项、混排过滤、空结果、复用恢复及异常时原调用只执行一次。Linux ARM64 按仓库脚本排除依赖原生绘制的 `PlayerScreenTest`。最终三模块测试报告合计 387 项通过。Debug 构建和打包校验通过，`:app:lintDebug` 报告 0 错误、49 警告、3 提示。
 
 ```sh
 ./gradlew --offline -I tools/arm-jvm-tests.gradle --max-workers=2 testDebugUnitTest :app:assembleDebug :app:lintDebug
 python3 tools/check_module.py app/build/outputs/apk/debug/app-debug.apk
 ```
 
-以上不证明 LSPosed 已实际命中，也不能保证动态模板、其他进程、已下发缓存或早于模块安装的请求均被拦截。
-
-待实机确认：冷启动和前后台往返、首页缓存后刷新、综合搜索翻页、评论热门/最新及楼层、日推刷新、普通歌单与榜单返回、播放页连续切歌、MV 和侧栏复用。重点检查普通内容能否点击、有无空白占位或回填，并在重新允许 45/46 后重启验证原生回退。
+待实机确认：最终版重开侧栏、前后台往返、首页刷新、综合搜索翻页、日推刷新、普通歌单、连续切歌、MV 和重新允许 45/46 后的原生回退。动态模板、其他进程、已下发缓存或早于模块安装的请求不保证覆盖。9.6.43 本轮只做了静态核对。

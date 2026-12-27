@@ -26,6 +26,7 @@ import android.content.res.Resources
 @SuppressLint("ResourceType") internal var MINE_PROXY = 0 // my_music_fragment_proxy_container
 @SuppressLint("ResourceType") internal var DRAWER = 0 // mainActivityContainer
 @SuppressLint("ResourceType") internal var DRAWER_PANEL = 0 // mainDrawerContainer
+@SuppressLint("ResourceType") internal var DRAWER_ACCOUNT = 0 // mainAccountContainer
 @SuppressLint("ResourceType") internal var VIDEO_CONTAINER = 0 // mainActivityVideoContainer
 @SuppressLint("ResourceType") internal var MAIN_FRAME = 0 // mainActivityRealContainer
 @SuppressLint("ResourceType") internal var PAGE_OVERLAY = 0 // mainActivityViewPagerContainer
@@ -85,6 +86,7 @@ internal fun refreshHostIds(resources: Resources, packageName: String): Int {
     MINE_PROXY = id("my_music_fragment_proxy_container")
     DRAWER = id("mainActivityContainer")
     DRAWER_PANEL = id("mainDrawerContainer")
+    DRAWER_ACCOUNT = id("mainAccountContainer")
     VIDEO_CONTAINER = id("mainActivityVideoContainer")
     MAIN_FRAME = id("mainActivityRealContainer")
     PAGE_OVERLAY = id("mainActivityViewPagerContainer")
