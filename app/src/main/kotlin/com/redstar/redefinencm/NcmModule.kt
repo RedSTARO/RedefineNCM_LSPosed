@@ -274,6 +274,7 @@ class NcmModule : XposedModule() {
                         gates.after(batch.getDeclaredMethod("run")) { _, _ ->
                             store.minePage?.get()?.onBatch()
                             store.drawerPromos?.onBatch()
+                            store.searchStart?.onBatch()
                         }
                     }
                     if (!store.hardSlim) {

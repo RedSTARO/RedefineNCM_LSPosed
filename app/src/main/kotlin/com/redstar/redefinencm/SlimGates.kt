@@ -79,6 +79,7 @@ internal class SlimStore(context: Context, val hardSlim: Boolean = BuildConfig.H
     val disabledChoices = disabled.asStateFlow()
     var minePage: java.lang.ref.WeakReference<MineHeader>? = null
     var drawerPromos: DrawerPromos? = null
+    var searchStart: SearchStart? = null
     fun off(number: Int) = number in disabled.value
     val bottomTabs = BottomTabs(context, hardSlim, disabled.value)
     var onDiscovery: (() -> Unit)? = null

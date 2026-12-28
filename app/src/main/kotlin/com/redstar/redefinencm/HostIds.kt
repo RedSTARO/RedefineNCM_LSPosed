@@ -47,6 +47,7 @@ import android.content.res.Resources
 @SuppressLint("ResourceType") internal var PLAYER_UI_MODE_CONTAINER = 0 // playerUIModeContainer
 @SuppressLint("ResourceType") internal var RN_ROOT_VIEW = 0 // rn_root_view
 @SuppressLint("ResourceType") internal var RN_CONTENT = 0 // rn_content
+@SuppressLint("ResourceType") internal var MUSIC_CONTAINER = 0 // musicContainer
 @SuppressLint("ResourceType") internal var SETTING_SWITCH = 0 // settingSwitch
 internal var MAIN_OVERLAYS = intArrayOf(
     MAIN_CONTAINER, H5_CONTAINER, EASTER_EGG_CONTAINER, LOADING_CONTAINER, LAUNCHER_CONTAINER,
@@ -107,6 +108,7 @@ internal fun refreshHostIds(resources: Resources, packageName: String): Int {
     PLAYER_UI_MODE_CONTAINER = id("playerUIModeContainer")
     RN_ROOT_VIEW = id("rn_root_view")
     RN_CONTENT = id("rn_content")
+    MUSIC_CONTAINER = id("musicContainer")
     SETTING_SWITCH = id("settingSwitch")
     MAIN_OVERLAYS = intArrayOf(
         MAIN_CONTAINER, H5_CONTAINER, EASTER_EGG_CONTAINER, LOADING_CONTAINER, LAUNCHER_CONTAINER,

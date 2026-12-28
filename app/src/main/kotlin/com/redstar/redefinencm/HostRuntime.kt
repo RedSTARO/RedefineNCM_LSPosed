@@ -48,6 +48,7 @@ internal class HostRuntime(
     init {
         settingsSync?.onChanged = {
             slim?.drawerPromos?.onBatch()
+            slim?.searchStart?.onBatch()
             val current = front
             if (current != null && current.needsSession != Options.load(current.activity).player && !current.usesNative) {
                 stop()
@@ -82,6 +83,11 @@ internal class HostRuntime(
                 MainPages(activity, slim, if (floatingDockAvailable) FloatingDock(activity) else null)
             }.let { if (!it.resumed) it.resume() }
             if (main) return
+            if (slim != null && activity.javaClass.name == "$HOST_CODE.music.biz.rn.activity.MainProcessRNActivity") {
+                slim.searchStart?.clear()
+                slim.searchStart = SearchStart(activity, slim).also { it.onBatch() }
+                return
+            }
             pending = LayoutProbe(activity)
             pending?.start()
         } catch (error: Exception) {
@@ -216,6 +222,10 @@ internal class HostRuntime(
 
     override fun onActivityPaused(activity: Activity) {
         mainPages[activity]?.pause()
+        slim?.searchStart?.takeIf { it.owner === activity }?.let {
+            it.clear()
+            slim.searchStart = null
+        }
         if (front?.activity === activity || pending?.activity === activity) stop()
     }
     override fun onActivityDestroyed(activity: Activity) {

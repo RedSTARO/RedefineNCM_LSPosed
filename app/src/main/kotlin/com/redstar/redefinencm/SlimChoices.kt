@@ -25,7 +25,7 @@ internal val slimChoices = listOf(
     SlimChoice(17, "直播、语音直播和派对"), SlimChoice(18, "社区动态与发布"),
     SlimChoice(19, "底栏 · 搜索", "重启后生效，不影响首页搜索按钮"),
     SlimChoice(20, "搜索活动海报"), SlimChoice(21, "搜索框动态推荐词"),
-    SlimChoice(22, "搜索推荐卡片"), SlimChoice(23, "搜索历史", "关闭展示不清空历史"),
+    SlimChoice(22, "搜索推荐卡片"), SlimChoice(23, "搜索历史", "隐藏历史，不清空原记录；新版搜索仍可能保存记录"),
     SlimChoice(24, "热搜榜"), SlimChoice(25, "扫一扫"), SlimChoice(26, "听歌识曲"),
     SlimChoice(27, "视频、笔记与直播结果"), SlimChoice(28, "单曲、歌手、专辑与歌单结果"),
     SlimChoice(29, "大头像背景", "关闭后使用紧凑布局"), SlimChoice(30, "会员快捷入口"),
