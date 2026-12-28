@@ -95,11 +95,10 @@ internal class HostPresentation(
         private val info = state.returnType.getMethod("getMusicInfoState")
         private val matchedId = info.returnType.getMethod("getMatchedMusicId")
         private val musicId = info.returnType.getMethod("getMusicId")
-        // jo0.j.Q0 flagged a downloaded track; the utility name moves between builds.
-        private val downloaded = listOf("jo0.j", "$HOST_CODE.ai0.p0").firstNotNullOfOrNull { name ->
-            runCatching { host.classLoader!!.loadClass(name).getMethod("Q0", music) }.getOrNull()?.takeIf {
-                Modifier.isStatic(it.modifiers) && it.returnType == java.lang.Boolean.TYPE
-            }
+        // Same BasePlayerManager method as MainProcessPlayService.isMusicDownloaded.
+        // ai0.p0.Q0 also takes MusicInfo but checks isLocalMusic, not the download flag.
+        private val downloaded = listOf("un0.j" to "O0", "jo0.j" to "Q0").firstNotNullOfOrNull { (type, name) ->
+            slimSignature { host.classLoader!!.loadClass(type).slimMethod(name, java.lang.Boolean.TYPE, music, static = true) }
         }
         private val paused = service.getMethod("isPlayingPausedByUserOrStopped")
         private val playing = service.getMethod("isRealPlaying")

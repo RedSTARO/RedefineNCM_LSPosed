@@ -15,7 +15,7 @@ internal data class HostLyricPayload(
     val yrcRoman: String,
 )
 
-/** Only reads a lyric already bound to the 9.6.43 song page. Never starts the native loader. */
+/** Only reads a lyric already bound to the song page. Never starts the native loader. */
 internal class HostLyrics(private val activity: Activity, types: Types? = null) {
     internal data class Types(
         val player: Class<out Activity>,
@@ -48,7 +48,11 @@ internal class HostLyrics(private val activity: Activity, types: Types? = null) 
     }
 
     private class Api(private val types: Types) {
-        private val c2 = types.player.field("C2", types.view)
+        // 9.6.43 binds C2; 9.6.48 PlayerActivity.Oh binds x2 and reuses C2 for a
+        // boolean. Accept exactly one typed instance field and recheck it after reading.
+        private val lyricView = listOf("C2", "x2").mapNotNull { name ->
+            tryRead { types.player.field(name, types.view) }
+        }.single()
         private val current = types.player.getter("getCurrentMusic", types.music)
         private val currentId = types.music.getter("getFilterMusicId", Long::class.javaPrimitiveType!!)
         private val state = types.view.getter("getLrcState", types.state)
@@ -66,7 +70,7 @@ internal class HostLyrics(private val activity: Activity, types: Types? = null) 
             "getLrcRomeLyric", "getYrcRomeLyric").map { types.raw.getter(it, String::class.java) }
 
         fun read(activity: Activity, decor: View, songId: Long): HostLyricPayload? {
-            val view = c2.get(activity) as? View ?: return null
+            val view = lyricView.get(activity) as? View ?: return null
             if (view.javaClass != types.view && view.javaClass != types.playerView) return null
             // The original root may be INVISIBLE in PlayerSlot; it must still belong to this window.
             if (!view.isAttachedToWindow || view.rootView !== decor || !showing(view) || pageId(activity) != songId) return null
@@ -85,7 +89,7 @@ internal class HostLyrics(private val activity: Activity, types: Types? = null) 
             if (data.javaClass != types.raw || rawId.invoke(data) != songId) return null
             val lines = text.map { (it.invoke(data) as? String).orEmpty() }
             if (lines.sumOf { it.length.toLong() } > MAX_CHARS || (lines[0].isBlank() && lines[1].isBlank())) return null
-            if (c2.get(activity) !== view || !showing(view) || bound.invoke(view) !== lyric ||
+            if (lyricView.get(activity) !== view || !showing(view) || bound.invoke(view) !== lyric ||
                 info.invoke(view) !== metadata || pageId(activity) != songId) return null
             return HostLyricPayload(lines[0], lines[1], lines[2], lines[3], lines[4], lines[5])
         }

@@ -187,18 +187,23 @@ private class ModeApi(host: Class<*>) {
     }
 }
 
-/** 9.6.43 PlayerControlModeButton[New]Plugin.onViewCreated$lambda-2. The host owns
+/** PlayerControlModeButton[New]Plugin.onViewCreated$lambda-2. The host owns
  * the sheet, its experiment flags, and all queue changes. Re-read flags only on long press. */
-private class ShuffleSettingsApi(host: Class<*>) {
-    private val manager = host.getMethod("getSupportFragmentManager")
-    private val history = host.hostClass("$HOST_CODE.module.playerlisthistory.d3")
+private class ShuffleSettingsApi(host: Class<*>, modern: Boolean) {
+    private val manager = host.getMethod("getSupportFragmentManager").apply {
+        check(!Modifier.isStatic(modifiers) && !returnType.isPrimitive)
+    }
+    // Both history class names exist in both APKs. Select the complete route by the
+    // verified page accessor, not by class presence or a failed first invocation.
+    private val history = host.hostClass("$HOST_CODE.module.playerlisthistory." + if (modern) "e3" else "d3")
     private val singleton = history.getField("a").apply { check(Modifier.isStatic(modifiers) && type == history) }
     private val options = history.getMethod("a").apply {
-        check(!Modifier.isStatic(modifiers) && returnType.name == "a01.b")
+        check(!Modifier.isStatic(modifiers) && returnType == host.hostClass(if (modern) "lz0.b" else "a01.b"))
     }
-    private val route = host.hostClass("kg0.b").getMethod("k", String::class.java, Array<Any>::class.java).apply {
-        check(Modifier.isStatic(modifiers) && returnType == Void.TYPE)
-    }
+    private val route = host.hostClass(if (modern) "ag0.b" else "kg0.b")
+        .getMethod("k", String::class.java, Array<Any>::class.java).apply {
+            check(Modifier.isStatic(modifiers) && returnType == Void.TYPE)
+        }
 
     fun open(activity: Activity): Boolean {
         val fragments = manager.invoke(activity) ?: return false
@@ -208,7 +213,7 @@ private class ShuffleSettingsApi(host: Class<*>) {
     }
 }
 
-/** 9.6.43 PlayerActivity only. Resolve through the activity's loader, not the module's copy of
+/** Resolve through the player activity's loader, not the module's copy of
  * AndroidX/Kotlin. Cache method handles per activity, never a song, store, component or view. */
 internal class HostPlayerButtons(private val activity: Activity, private val slim: SlimStore? = null) {
     private val api = resolve { Api(activity.javaClass) }
@@ -287,7 +292,7 @@ internal class HostPlayerButtons(private val activity: Activity, private val sli
             attemptCommand(host, "showPlayerListDialog") ?: attemptCommand(host, "S2")
         }
         val mode = resolve { ModeApi(host) }
-        val shuffleSettings = resolve { ShuffleSettingsApi(host) }
+        val shuffleSettings = resolve { ShuffleSettingsApi(host, modern = page.name == "e0") }
         private val modeStore by lazy(LazyThreadSafetyMode.NONE) {
             resolve { ModeStore(host, page, control, playMode, operator, star) }
         }

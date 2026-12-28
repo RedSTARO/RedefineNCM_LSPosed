@@ -104,6 +104,17 @@ class HostPlayerCompatibilityTest {
         fun Xe() { calls += "hint" }
     }
 
+    class ModernShuffleHost : Activity() {
+        val currentMusic = MusicInfo()
+        val page = Page()
+        val supportFragmentManager = Any()
+        val settings = mutableListOf<lz0.b>()
+        var failRoute = false
+        var cycles = 0
+        fun e0() = page
+        fun v3() { cycles++ }
+    }
+
     /** P3 exists but throws; v3 would work. The throw must not be replayed on v3. */
     class ThrowingModeHost : CompatHost() {
         fun P3() { error("cycle boom") }
@@ -211,6 +222,30 @@ class HostPlayerCompatibilityTest {
             assertFalse(api.request(item, buttons, PageAction.MODE, false))
             // The throwing P3 is not retried on v3, and no icon sync runs after the failure.
             assertTrue(owner.get().calls.isEmpty())
+        } finally { owner.pause().stop().destroy() }
+    }
+
+    @Test fun modernShuffleUsesMatchingOptionsAndNeverCyclesOrRetriesOnFailure() {
+        val owner = Robolectric.buildActivity(ModernShuffleHost::class.java).setup()
+        try {
+            val host = owner.get()
+            val api = HostPlayerButtons(host)
+            val control = host.page.playerControlState
+            assertFalse(checkNotNull(api.read(item)).canOpenShuffleSettings)
+            control.playMode = PlayMode.SHUFFLE.value
+            val before = checkNotNull(api.read(item))
+            assertTrue(before.canOpenShuffleSettings)
+            fun open() = api.request(item, before, PageAction.SHUFFLE_SETTINGS, false)
+            assertTrue(open())
+            assertTrue(open())
+            assertEquals(2, host.settings.size)
+            assertTrue(host.settings.first() !== host.settings.last())
+            host.failRoute = true
+            assertFalse(open())
+            control.playMode = PlayMode.SINGLE_LOOP.value
+            assertFalse(open())
+            assertEquals(3, host.settings.size)
+            assertEquals(0, host.cycles)
         } finally { owner.pause().stop().destroy() }
     }
 

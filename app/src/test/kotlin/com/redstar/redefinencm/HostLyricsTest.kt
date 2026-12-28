@@ -57,6 +57,19 @@ class HostLyricsTest {
         fun setView(view: LyricView?) { C2 = view }
     }
 
+    class ModernPlayer : Activity() {
+        @Suppress("unused") private val C2 = false
+        private var x2: LyricView? = null
+        val currentMusic = MusicInfo(52L)
+        fun setView(view: LyricView?) { x2 = view }
+    }
+
+    class AmbiguousPlayer : Activity() {
+        var C2: LyricView? = null
+        var x2: LyricView? = null
+        val currentMusic = MusicInfo(52L)
+    }
+
     private val owner = Robolectric.buildActivity(Player::class.java).setup()
     private val activity = owner.get()
     private val root = FrameLayout(activity)
@@ -115,6 +128,34 @@ class HostLyricsTest {
         assertNull(reader.read(52L))
         view.lyricInfo = info
         assertNotNull(reader.read(52L))
+    }
+
+    @Test fun modernViewWinsOverBooleanC2ButStillRequiresCurrentBoundSong() {
+        val other = Robolectric.buildActivity(ModernPlayer::class.java).setup()
+        try {
+            val page = other.get()
+            val actual = PlayerLyricView(page).apply { lyric = bound; lyricInfo = info }
+            page.setContentView(actual)
+            page.setView(actual)
+            val modern = HostLyrics(page, types.copy(player = ModernPlayer::class.java))
+            assertEquals(data.yrc, modern.read(52L)?.yrc)
+            data.musicId = 53L
+            assertNull(modern.read(52L))
+            data.musicId = 52L
+            page.setView(null)
+            assertNull(modern.read(52L))
+        } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun twoTypedPageFieldsAreAmbiguousEvenWhenOneIsAttached() {
+        val other = Robolectric.buildActivity(AmbiguousPlayer::class.java).setup()
+        try {
+            val page = other.get()
+            val actual = PlayerLyricView(page).apply { lyric = bound; lyricInfo = info }
+            page.setContentView(actual)
+            page.C2 = actual
+            assertNull(HostLyrics(page, types.copy(player = AmbiguousPlayer::class.java)).read(52L))
+        } finally { other.pause().stop().destroy() }
     }
 
     @Test fun onlyUsesTheCurrentAttachedViewAndIgnoresUnreadyOrUnsupportedHostState() {
