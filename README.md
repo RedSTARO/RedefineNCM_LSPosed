@@ -2,7 +2,7 @@
 
 **RedefineNCM** 是网易云音乐的 LSPosed 模块。它在网易云原有播放页中展示 [RedefineNCM_KMP 播放界面](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp) 和 AMLL 歌词，还可调整浏览页、精简功能入口。音频、队列、通知、锁屏、蓝牙和账号仍由网易云音乐管理。模块自带独立设置 App，不是独立播放器。
 
-适配以[网易官网](https://music.163.com/st/download)的 **9.6.43（9006043）** 为基准。**9.6.48（9006048）** 已改用新版红心和播放模式入口，并订阅宿主返回的状态。已验证设置同步和按键回调；真实账号收藏与播放队列变化仍待用户确认。遇到问题可选「本次使用原播放器」。详见[设备记录](docs/M0.md)。
+适配以[网易官网](https://music.163.com/st/download)的 **9.6.43（9006043）** 为基准。**9.6.48（9006048）** 已在实机验证设置同步、底栏名单、发现频道、日推混排、搜索与侧栏入口，以及播放、切歌、队列和长按随机偏好。没有操作账号收藏；联网内容、游客状态和动态广告的验证范围见 [9.6.48 逐项测试与日志](docs/QA-20261228.md)。播放异常时可选「本次使用原播放器」。另见[早期设备记录](docs/M0.md)。
 
 ## 安装与首次同步
 
@@ -45,8 +45,9 @@
 ### 精简范围
 
 - 识别到细项不表示页面已展示或请求已成功；历史记录也不保证当前版本仍支持。精简规则只记录功能标识、固定文案或预定义短词及选择，不记录用户输入、原始响应、歌曲名或网页 URL。
-- [发现页](app/src/main/kotlin/com/redstar/redefinencm/HomeSlim.kt) 在原生卡片解析及任务调度前过滤，优先匹配类型，未知类型只核对有限的栏目标题词。商业推广与网页预热按独立业务入口处理，不拦截公共网络接口。混合响应的下载、已调度的任务、其他进程和早于 Application.onCreate 的调用不受保证。精简不删除 APK 里的类，不阻止用于识别签名的类解析。
-- [侧栏和我的](app/src/main/kotlin/com/redstar/redefinencm/DrawerSlim.kt) 过滤展示列表或快捷入口模型，保留原始偏好及歌单；[我的 RN 页面](app/src/main/kotlin/com/redstar/redefinencm/MineChoices.kt) 在原布局上处理，38、39 仅匹配已确认的游客列表，避免误删同名用户歌单。[搜索](app/src/main/kotlin/com/redstar/redefinencm/SearchChoices.kt) 区分搜索框、热搜榜、历史与结果；23 关闭时不显示历史且不新增记录，不清空已有历史。
+- [发现页](app/src/main/kotlin/com/redstar/redefinencm/HomeSlim.kt) 在原生卡片解析及任务调度前过滤。对启动时已解析的[推荐页缓存](app/src/main/kotlin/com/redstar/redefinencm/PreloadedRecommendations.kt)，只替换适配器收到的展示副本，不改缓存。08 关闭时混排里的其他卡片仍可用。商业推广与网页预热按独立业务入口处理，不拦截公共网络接口。混合响应的下载、已调度的任务和其他进程不受保证。
+- [侧栏和我的](app/src/main/kotlin/com/redstar/redefinencm/DrawerSlim.kt) 过滤展示列表或快捷入口模型，保留原始偏好及歌单；[我的 RN 页面](app/src/main/kotlin/com/redstar/redefinencm/MineChoices.kt) 在原布局上处理，38、39 仅匹配已确认的游客列表，避免误删同名用户歌单。侧栏商城、装扮中心、定时关闭分别受 49、50、60 控制，与广告副标题分开。
+- [搜索](app/src/main/kotlin/com/redstar/redefinencm/SearchChoices.kt)：23 关闭时隐藏已识别的[搜索历史区](app/src/main/kotlin/com/redstar/redefinencm/SearchStart.kt)，拦截已确认的原生新增入口，不清空历史。**新版 RN 搜索仍可能自行保存查询，23 不是无痕模式。** 26 同时处理首页识曲按钮和已识别的搜索页快捷栏。
 - [商业推广](app/src/main/kotlin/com/redstar/redefinencm/PromoSlim.kt) 涵盖冷、热开屏与预取、首页广告彩蛋和轮播、搜索弹窗与综合结果、评论与回复、每日推荐头图、歌单与榜单、侧栏和「我的」、播放页引导及 MV 相关视频。[RN 侧栏](app/src/main/kotlin/com/redstar/redefinencm/DrawerPromos.kt) 单独处理低价领会员行和已识别的营销副标题，保留会员中心、云贝和消息入口。45 关闭时也会记录实际命中的细项，不改变细项自身偏好。部分规则仅过滤显示数据，不阻止下载。见 [APK 分析和 9.6.48 实测记录](docs/AD_PLACEMENTS.md)。
 - [业务开关](app/src/main/kotlin/com/redstar/redefinencm/BusinessChoices.kt) 针对同包明确的页面跳转，不禁用共享 RN 容器、系统功能或整个 SDK。44 保留登录、验证、支付、隐私等必要网页；52、53 仅停用已识别的美颜与直播会话入口；55 不拦截厂商代发通知；60 不会禁用系统蓝牙。动态下发的其他入口可能不在规则内。
 - 官网 9.6.43 的 `NeteaseMusicWebView`、`LollipopFixedWebView` 直接继承系统 `android.webkit.WebView`，没有再打包一个可移除的网页内核。[网页预热](app/src/main/kotlin/com/redstar/redefinencm/SystemWebView.kt) 分别控制播放模式与广告落地页的预热入口，不替换网页业务桥或修改系统 WebView 设置。
@@ -100,6 +101,8 @@ Linux/macOS 使用 `sh gradlew` 并相应设置 `PATH`。Release 启用 R8 和�
 可选真机回归：在专用测试设备上运行 `sh gradlew :app:connectedDebugAndroidTest`。此任务会安装调试模块和测试 APK，并可能在结束时卸载它们，勿在需要保留同包名安装的设备上直接执行。测试使用不激活的系统媒体会话与内嵌歌词，在私有显示上检查播放页、歌词控制岛、横屏双栏、四键回调和点行跳转。这些测试不能代替官方客户端上的同步、播放控制及原生回退验证。
 
 首次同步验收可单独运行 `PlayerDisplayTest#officialHostAcknowledgesTheSettingsPage`，传入 `-e checkHost true`。确认官方客户端已退出、模块已启用，看到 `Ready for official host launch` 后正常启动客户端。用例检查只读授权与修订号回执，不修改开关、不操作账号。已有回执时只检查当前状态，不等同于重新验证冷启动。
+
+逐开关回执用例 [FeatureRoundTripTest](app/src/androidTest/kotlin/com/redstar/redefinencm/FeatureRoundTripTest.kt) 默认跳过。仅在获准临时改变开关的空闲测试机上使用，操作条件、命令及局限见[验证记录](docs/QA-20261228.md#复测方法)。
 
 ## 许可证
 
