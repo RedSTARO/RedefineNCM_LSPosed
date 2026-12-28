@@ -4,8 +4,9 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import java.util.WeakHashMap
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.WeakHashMap
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -21,61 +22,27 @@ internal fun blockedMixSearchCard(block: JSONObject, gates: SlimGates): Boolean 
         else -> false
     }
 
-private inline fun searchBinding(block: () -> Unit) {
-    try { block() } catch (_: ReflectiveOperationException) { } catch (_: LinkageError) { }
-}
-
 internal fun installSearchChoices(loader: ClassLoader, gates: SlimGates) {
     // DiscoverySearchBar is separate from the legacy SearchBar bound in GuideSlim. Let the
     // host's invalid-guide branch clear both the displayed hint and the on-click search target.
-    searchBinding {
+    slimSignature {
         val bar = loader.loadClass(DISCOVERY + "widget.DiscoverySearchBar")
         val guide = loader.loadClass("com.netease.cloudmusic.meta.SearchGuide")
         val empty = guide.getConstructor()
-        val refresh = bar.getDeclaredMethod("b2", guide, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE,
-            loader.loadClass("kotlin.jvm.functions.Function0"))
-        if (refresh.returnType == Void.TYPE) gates.replaceArgs(refresh) { _, args ->
+        val callback = loader.loadClass("kotlin.jvm.functions.Function0")
+        val refresh = listOf("Y1", "b2").firstNotNullOfOrNull { name ->
+            slimSignature { bar.slimMethod(name, Void.TYPE, guide, java.lang.Boolean.TYPE, java.lang.Boolean.TYPE, callback) }
+        } ?: return@slimSignature
+        gates.replaceArgs(refresh) { _, args ->
             if (!gates.off(21) || !guide.isInstance(args.firstOrNull())) null
             else args.toMutableList().apply { this[0] = empty.newInstance() }
         }
     }
-    searchBinding {
-        val bar = loader.loadClass(DISCOVERY + "widget.DiscoverySearchBar")
-        val scan = bar.getDeclaredMethod("defaultSpotAsScan")
-        val fallback = bar.getDeclaredMethod("V1")
-        if (scan.returnType == java.lang.Boolean.TYPE && fallback.returnType == Void.TYPE) {
-            gates.override(scan) { _, _ -> if (gates.off(25)) false else null }
-            gates.before(fallback) { _, _ -> gates.off(25) }
-        }
-    }
-    searchBinding {
-        val owner = loader.loadClass(DISCOVERY + "newframework.delegate.MixSearchCommonDelegate")
-        val icon = owner.getDeclaredField("u")
-        if (icon.type.name != "com.netease.cloudmusic.theme.ui.CommonBarIconView") return@searchBinding
-        icon.isAccessible = true
-        // v0 creates the icon; c0 restores it on animation cancellation. Leave all host fields
-        // initialized for later theme/padding updates, suppress only the recognition animation.
-        for (method in listOf(owner.getDeclaredMethod("v0", Context::class.java), owner.getDeclaredMethod("c0"))) {
-            if (method.returnType == Void.TYPE) gates.after(method) { receiver, _ ->
-                if (gates.off(26)) (icon.get(receiver) as? View)?.visibility = View.GONE
-            }
-        }
-        gates.before(owner.getDeclaredMethod("f0")) { _, _ -> gates.off(26) }
-    }
-    searchBinding {
-        // Both the RN launch flag and the searchKeywordHistoryNew bridge read through H9.
-        // Don't clear existing history or substitute an empty list for the persistence layer.
-        val read = loader.loadClass(SEARCH + "activity.SearchActivity").getDeclaredMethod("H9")
-        if (read.returnType == List::class.java && Modifier.isStatic(read.modifiers)) {
-            gates.override(read) { _, _ -> if (gates.off(23)) ArrayList<Any>() else null }
-        }
-    }
-    searchBinding {
-        val save = loader.loadClass("yo1.e").getDeclaredMethod("g", loader.loadClass(SEARCH + "meta.SearchHistory"))
-        if (save.returnType == Void.TYPE) gates.before(save) { _, _ -> gates.off(23) }
-    }
-    searchBinding { bindResultTabs(loader, gates) }
-    searchBinding {
+    slimSignature { bindScan(loader, gates) }
+    bindRecognition(loader, gates)
+    slimSignature { bindHistory(loader, gates) }
+    slimSignature { bindResultTabs(loader, gates) }
+    slimSignature {
         val scroll = loader.loadClass("com.facebook.react.views.scroll.ReactHorizontalScrollView")
         val layout = scroll.getDeclaredMethod("onLayout", java.lang.Boolean.TYPE, Integer.TYPE,
             Integer.TYPE, Integer.TYPE, Integer.TYPE)
@@ -88,6 +55,108 @@ internal fun installSearchChoices(loader: ClassLoader, gates: SlimGates) {
             if (row.javaClass.simpleName != "ReactHorizontalScrollContainerView") return@after
             filterHotRank(row, off, folded)
         }
+    }
+}
+
+// V1 (9.6.43) / S1 (9.6.48) inserts the default scan icon. A real spot hint
+// populates the same container separately. Keep the container and its listener;
+// only suppress its empty click target until the host binds real content again.
+private fun bindScan(loader: ClassLoader, gates: SlimGates) {
+    val bar = loader.loadClass(DISCOVERY + "widget.DiscoverySearchBar")
+    val scan = bar.slimMethod("defaultSpotAsScan", java.lang.Boolean.TYPE)
+    val fallback = listOf("S1", "V1").firstNotNullOfOrNull { name ->
+        slimSignature { bar.slimMethod(name, Void.TYPE) }
+    } ?: return
+    val spot = loader.loadClass(DISCOVERY + "widget.DiscoverySearchSpotHintContainer")
+    val base = loader.loadClass("$HOST_CODE.ui.NeteaseSearchBarView")
+    require(bar.superclass == base && ViewGroup::class.java.isAssignableFrom(spot))
+    val container = base.getDeclaredMethod("getSpotLayout").apply {
+        require(returnType == ViewGroup::class.java && !Modifier.isStatic(modifiers))
+        isAccessible = true
+    }
+    val layout = spot.getMethod("getLayoutView")
+    require(layout.returnType == ViewGroup::class.java && !Modifier.isStatic(layout.modifiers))
+    val listener = loader.loadClass("${DISCOVERY}widget.DiscoverySearchSpotHintContainer\$a")
+    val owner = listener.getDeclaredField("a").apply {
+        require(type == spot && !Modifier.isStatic(modifiers))
+        isAccessible = true
+    }
+    val added = listener.slimMethod("onAfterChildAdded", Void.TYPE, loader.loadClass("$HOST_CODE.module.hint.view.a"))
+    val muted = WeakHashMap<View, Int>()
+    fun restore(view: View) {
+        val focusable = muted.remove(view) ?: return
+        if (!view.isClickable) view.isClickable = true
+        if (!view.isFocusable) view.focusable = focusable
+    }
+    gates.after(added) { receiver, _ -> (owner.get(receiver) as? View)?.let(::restore) }
+    gates.override(scan) { _, _ -> if (gates.off(25)) false else null }
+    gates.before(fallback) { receiver, _ ->
+        val view = container.invoke(receiver) as? ViewGroup ?: return@before false
+        if (!spot.isInstance(view)) return@before false
+        val children = layout.invoke(view) as? ViewGroup ?: return@before false
+        val block = gates.off(25)
+        if (block && children.childCount == 0) {
+            if (view.isClickable) {
+                muted[view] = view.focusable
+                view.isClickable = false
+                view.isFocusable = false
+            }
+        } else restore(view)
+        block
+    }
+}
+
+private data class Recognition(val create: Method, val icon: Method, val animate: Method, val cancel: Method?)
+
+private fun bindRecognition(loader: ClassLoader, gates: SlimGates) {
+    // Method names overlap across releases: c0 is cancel on 9.6.43 but starts the
+    // animation on 9.6.48. Resolve each delegate's complete family before binding it.
+    fun bind(delegate: String, resolve: Class<*>.(Class<*>) -> Recognition) = slimSignature {
+        val owner = loader.loadClass(DISCOVERY + "newframework.delegate." + delegate)
+        val icon = loader.loadClass("$HOST_CODE.theme.ui.CommonBarIconView")
+        require(View::class.java.isAssignableFrom(icon))
+        val api = owner.resolve(icon)
+        val hidden = WeakHashMap<View, Int>()
+        for (method in listOfNotNull(api.create, api.cancel)) gates.after(method) { receiver, _ ->
+            val view = api.icon.invoke(receiver) as? View ?: return@after
+            if (gates.off(26)) {
+                if (view.visibility != View.GONE) {
+                    hidden[view] = view.visibility
+                    view.visibility = View.GONE
+                }
+            } else hidden.remove(view)?.let { if (view.visibility == View.GONE) view.visibility = it }
+        }
+        gates.before(api.animate) { _, _ -> gates.off(26) }
+    }
+    fun Class<*>.family(type: Class<*>, create: String, getter: String, animate: String, cancel: String? = null) =
+        Recognition(slimMethod(create, Void.TYPE, Context::class.java, hidden = true), slimMethod(getter, type),
+            slimMethod(animate, Void.TYPE, hidden = true), cancel?.let { slimMethod(it, Void.TYPE) })
+    bind("MixSearchCommonDelegate") { type ->
+        slimSignature { family(type, "t0", "m0", "c0", "Z") } ?: family(type, "v0", "o0", "f0", "c0")
+    }
+    bind("ArkCommonDelegateV3") { type ->
+        slimSignature { family(type, "T0", "K0", "y0") } ?: family(type, "R0", "K0", "A0")
+    }
+    bind("RecommendCommonDelegate") { type ->
+        slimSignature { family(type, "A0", "t0", "l0") } ?: family(type, "C0", "v0", "n0")
+    }
+}
+
+private fun bindHistory(loader: ClassLoader, gates: SlimGates) {
+    // Native search and the legacy RN bridge use this projection. Newer JS search
+    // has a separate history; do not replace a shared cache or clear existing data.
+    val activity = loader.loadClass(SEARCH + "activity.SearchActivity")
+    val history = loader.loadClass(SEARCH + "meta.SearchHistory")
+    for ((name, owner) in listOf("I9" to "jo1.e", "H9" to "yo1.e")) {
+        val (read, save) = slimSignature {
+            val read = activity.slimMethod(name, List::class.java, static = true)
+            val manager = loader.loadClass(owner)
+            manager.slimMethod("r", List::class.java, static = true)
+            read to manager.slimMethod("g", Void.TYPE, history)
+        } ?: continue
+        gates.override(read) { _, _ -> if (gates.off(23)) ArrayList<Any>() else null }
+        gates.before(save) { _, _ -> gates.off(23) }
+        return
     }
 }
 
@@ -146,15 +215,17 @@ private fun bindResultTabs(loader: ClassLoader, gates: SlimGates) {
     val page = loader.loadClass(path)
     val tab = loader.loadClass("$path\$TabType")
     val group = loader.loadClass("$path\$c")
-    val type = tab.getDeclaredMethod("getTabType")
-    val title = tab.getDeclaredMethod("getTabName")
-    val all = page.getDeclaredMethod("f")
-    if (all.returnType != List::class.java || type.returnType != Integer.TYPE || title.returnType != String::class.java) return
+    val type = tab.slimMethod("getTabType", Integer.TYPE)
+    val title = tab.slimMethod("getTabName", String::class.java)
+    val all = page.slimMethod("f", List::class.java)
     // f() returns the same private ArrayList used for labels, indices and pager fragments.
     // Filter after local, explicit and remote writers, before the pager observes the new model.
-    for (writer in listOf(page.getDeclaredMethod("j", group, Integer.TYPE, IntArray::class.java),
-            page.getDeclaredMethod("p", group, Integer.TYPE), page.getDeclaredMethod("x", List::class.java, Integer.TYPE))) {
-        if (writer.returnType != Void.TYPE || Modifier.isStatic(writer.modifiers)) continue
+    val remote = listOf("v", "x").firstNotNullOfOrNull { name ->
+        slimSignature { page.slimMethod(name, Void.TYPE, List::class.java, Integer.TYPE) }
+    }
+    for (writer in listOfNotNull(
+        slimSignature { page.slimMethod("j", Void.TYPE, group, Integer.TYPE, IntArray::class.java) },
+        slimSignature { page.slimMethod("p", Void.TYPE, group, Integer.TYPE) }, remote)) {
         gates.after(writer) { receiver, _ ->
             val media = gates.off(27)
             val music = gates.off(28)

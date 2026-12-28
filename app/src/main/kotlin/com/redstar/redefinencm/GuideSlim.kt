@@ -122,13 +122,16 @@ internal fun installGuideSlim(loader: ClassLoader, gates: SlimGates) {
     optionalGuide {
         val array = loader.loadClass(NCM + "meta.SearchGuideArray")
         val ctor = array.getConstructor()
-        val keywords = array.getMethod("setKeywords", List::class.java)
-        val request = loader.loadClass("vm1.b").getDeclaredMethod("c", string, Int::class.javaObjectType,
-            string, string)
-        if (!Modifier.isStatic(request.modifiers) || request.returnType != array) return@optionalGuide
+        val keywords = array.slimMethod("setKeywords", Void.TYPE, List::class.java)
+        val request = listOf("gm1.b", "vm1.b").firstNotNullOfOrNull { owner ->
+            slimSignature {
+                loader.loadClass(owner).slimMethod("c", array, string, Int::class.javaObjectType,
+                    string, string, static = true)
+            }
+        } ?: return@optionalGuide
         gates.override(request) { _, _ ->
             if (!gates.off(21) && !gates.blocked("search.keyword_list", "搜索页", "搜索框轮播推荐词请求",
-                    "vm1.b.c · search/default/keyword/list")) null
+                    "search/default/keyword/list")) null
             else ctor.newInstance().also { keywords.invoke(it, ArrayList<Any>()) }
         }
     }

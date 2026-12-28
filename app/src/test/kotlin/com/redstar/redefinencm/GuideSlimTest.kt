@@ -36,6 +36,7 @@ class GuideSlimTest {
     object Request {
         @JvmStatic fun c(query: String?, count: Int?, type: String?, last: String?) = Suggestions()
     }
+    class Unrelated { fun c(query: String?, count: Int?, type: String?, last: String?) = Suggestions() }
     private val aliases = mapOf(
         "Hint" to Hint::class.java, "HintTemplate" to Template::class.java, "HintData" to HintData::class.java,
         "n" to Dispatch::class.java,
@@ -47,7 +48,8 @@ class GuideSlimTest {
     private class Probe : SlimGates {
         val disabled = mutableSetOf<String>()
         var rewardsOff = false
-        override fun off(number: Int) = number == 46 && rewardsOff
+        var keywordsOff = false
+        override fun off(number: Int) = number == 46 && rewardsOff || number == 21 && keywordsOff
         val seen = mutableSetOf<String>()
         val before = mutableMapOf<String, (Any?, List<Any?>) -> Boolean>()
         val overrideCalls = mutableMapOf<String, (Any?, List<Any?>) -> Any?>()
@@ -70,7 +72,7 @@ class GuideSlimTest {
     private fun install(classes: Map<String, Class<*>> = aliases): Probe {
         val loader = object : ClassLoader() {
             override fun loadClass(name: String): Class<*> =
-                classes[name.substringAfterLast('.')] ?: throw ClassNotFoundException(name)
+                classes[name] ?: classes[name.substringAfterLast('.')] ?: throw ClassNotFoundException(name)
         }
         return Probe().also { installGuideSlim(loader, it) }
     }
@@ -139,5 +141,19 @@ class GuideSlimTest {
         val missingData = install(aliases - "HintData")
         missingData.disabled.addAll(gates.seen)
         assertEquals(keep + ads.last() + rewards, missingData.filter(null, args)!![2])
+    }
+
+    @Test fun keywordRequestsMatchOnlyTheVerifiedStaticShapeOnBothReleases() {
+        val base = aliases - "b"
+        val old = install(base + ("gm1.b" to Unrelated::class.java) + ("vm1.b" to Request::class.java))
+        val current = install(base + ("gm1.b" to Request::class.java))
+        for (probe in listOf(old, current)) {
+            probe.keywordsOff = true
+            val request = probe.overrideCalls.getValue("c")
+            assertTrue((request(null, emptyList()) as Suggestions).keywords.isEmpty())
+            probe.keywordsOff = false
+            assertNull(request(null, emptyList()))
+        }
+        assertFalse("c" in install(base + ("gm1.b" to Unrelated::class.java)).overrideCalls)
     }
 }
