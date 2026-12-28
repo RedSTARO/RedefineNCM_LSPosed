@@ -26,10 +26,12 @@ class BottomTabHostTest {
     private val live = Item("look", "直播")
     private val mine = Item("mine", "我的")
     private val full = listOf(main, live, mine)
-    private fun bind(tabs: BottomTabs, nav: Class<*> = Navigation::class.java): ((List<Any?>) -> List<Any?>?)? {
+    private fun bind(tabs: BottomTabs, nav: Class<*> = Navigation::class.java,
+                     current: Class<*>? = null): ((List<Any?>) -> List<Any?>?)? {
         val loader = object : ClassLoader() {
             override fun loadClass(name: String) = when (name) {
                 "$HOST_CODE.module.main.navigation.meta.BottomTabInfoVO" -> Item::class.java
+                "xf0.p\$a" -> current ?: throw ClassNotFoundException(name)
                 "hg0.p\$a" -> nav
                 else -> throw ClassNotFoundException(name)
             }
@@ -43,6 +45,25 @@ class BottomTabHostTest {
             }
         }, tabs)
         return callback
+    }
+
+    @Test fun currentBuilderAppliesWhitelistAndNoteChoiceBeforeIndexing() {
+        val explore = Item("explore", "发现")
+        val source = listOf(main, explore, Item("social", "笔记"), mine)
+        val disabled = setOf(15)
+        val normal = BottomTabs(app, hardSlim = false, disabled = disabled)
+        val current = bind(normal, Item::class.java, Navigation::class.java)!!
+        assertEquals(listOf(main, explore, mine), current(listOf(source, true))!![0])
+        normal.mode(true)
+        normal.select("explore", false)
+        assertEquals(setOf("main", "mine"), normal.editor.value.rule.selected)
+        val restarted = BottomTabs(app, hardSlim = false, disabled = disabled)
+        for (apply in listOf(bind(restarted, Item::class.java, Navigation::class.java),
+            bind(restarted, current = Item::class.java), bind(restarted, current = Navigation::class.java))) {
+            assertEquals(listOf(main, mine), apply!!(listOf(source, false))!![0])
+        }
+        assertEquals(4, source.size)
+        assertEquals(listOf("main", "explore", "mine"), restarted.editor.value.tabs.map { it.id })
     }
 
     @Test fun filtersBeforeIndexingAndUsesFreshRowsWithoutChangingCachedList() {

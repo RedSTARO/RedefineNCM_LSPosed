@@ -6,55 +6,55 @@ import java.lang.reflect.Modifier
 private const val VIP_LOGIN_HINT = "home@global_popup@newUserLoginSendVipConvertChannel"
 
 internal fun installGuestChoices(loader: ClassLoader, gates: SlimGates) {
-    guestSignature { installGuestStrip(loader, gates) }
-    guestSignature {
+    // The current-page predicate and both minibar singletons must be from the same build.
+    for ((isMine, pkg) in listOf("cd" to "dg0", "yd" to "ng0")) {
+        if (slimSignature { installGuestStrip(loader, gates, isMine, pkg) } != null) break
+    }
+    slimSignature {
         // classes18 ja0.a$a.g: the campaign is one element of a shared popup response.
         // Never suppress the entire response, especially account and privacy notices.
         val hint = loader.loadClass("$HOST_CODE.module.hint.meta.Hint")
-        val code = hint.getDeclaredMethod("getCode")
-        val hints = loader.loadClass("$HOST_CODE.module.hint.meta.HintResource").getDeclaredMethod("getHints")
-        require(code.returnType == String::class.java && hints.returnType == List::class.java)
+        val code = hint.slimMethod("getCode", String::class.java)
+        val hints = loader.loadClass("$HOST_CODE.module.hint.meta.HintResource").slimMethod("getHints", List::class.java)
         gates.filterResult(hints) { result ->
             if (!gates.off(14) || result !is List<*>) result
             else result.filterNot { hint.isInstance(it) && code.invoke(it) == VIP_LOGIN_HINT }
                 .takeIf { it.size != result.size } ?: result
         }
     }
-    guestSignature {
-        // classes19 NewUserListenMusicLoginGuideHelper.tryShow schedules dialog type 13.
-        // Do not intercept TransparentDialogActivity, the login bridge or explicit sign-in.
-        val helper = loader.loadClass("zh0.h")
-        val show = helper.getDeclaredMethod("e", Context::class.java)
-        require(Modifier.isStatic(show.modifiers) && show.returnType == Void.TYPE)
-        for (name in listOf("c", "d")) {
-            val clock = helper.getDeclaredMethod(name)
-            require(Modifier.isStatic(clock.modifiers) && clock.returnType == Long::class.javaPrimitiveType)
+    // NewUserListenMusicLoginGuideHelper.tryShow schedules dialog type 13.
+    // Do not intercept TransparentDialogActivity, the login bridge or explicit sign-in.
+    val show = listOf("nh0.h", "zh0.h").firstNotNullOfOrNull { name ->
+        slimSignature {
+            val helper = loader.loadClass(name)
+            helper.slimMethod("c", java.lang.Long.TYPE, static = true)
+            helper.slimMethod("d", java.lang.Long.TYPE, static = true)
+            helper.slimMethod("e", Void.TYPE, Context::class.java, static = true)
         }
-        gates.before(show) { _, _ -> gates.off(14) }
-    }
+    } ?: return
+    gates.before(show) { _, _ -> gates.off(14) }
 }
 
-private fun installGuestStrip(loader: ClassLoader, gates: SlimGates) {
-    // 13 and 35 use the SAME minibar resource. yd() compares currentPagerPosition to
-    // hg0.p.Z1("mine"), so tab reordering and filtering need no hard-coded indices.
+private fun installGuestStrip(loader: ClassLoader, gates: SlimGates, isMine: String, pkg: String) {
+    // 13 and 35 use the SAME minibar resource. cd()/yd() check the position for the
+    // "mine" route, so tab reordering and filtering need no hard-coded indices.
     val main = loader.loadClass("$HOST_CODE.activity.MainActivity")
-    val mine = main.getDeclaredMethod("yd")
-    val selected = main.getDeclaredMethod("onPageSelected", Int::class.javaPrimitiveType)
+    val mine = main.slimMethod(isMine, java.lang.Boolean.TYPE)
+    val selected = main.slimMethod("onPageSelected", Void.TYPE, Integer.TYPE)
     val resume = main.getDeclaredMethod("onResume")
+    require(resume.returnType == Void.TYPE && !Modifier.isStatic(resume.modifiers))
     val resource = loader.loadClass("$HOST_CODE.module.minibar.dsl.MinibarGuestGuideResource")
-    val native = loader.loadClass("ng0.y")
-    val manager = loader.loadClass("ng0.d")
-    val add = native.getDeclaredMethod("d", resource)
-    val clear = native.getDeclaredMethod("h")
-    val refresh = manager.getDeclaredMethod("d").apply { isAccessible = true }
-    val nativeInstance = native.getDeclaredField("a").apply { isAccessible = true }
-    val managerInstance = manager.getDeclaredField("a").apply { isAccessible = true }
-    require(nativeInstance.type == native && managerInstance.type == manager)
-    require(mine.returnType == Boolean::class.javaPrimitiveType && !Modifier.isStatic(mine.modifiers))
-    require(manager.getDeclaredMethod("b").returnType == resource)
-    require(listOf(selected, resume, add, clear, refresh).all {
-        it.returnType == Void.TYPE && !Modifier.isStatic(it.modifiers)
-    })
+    val native = loader.loadClass("$pkg.y")
+    val manager = loader.loadClass("$pkg.d")
+    val add = native.slimMethod("d", Void.TYPE, resource)
+    val clear = native.slimMethod("h", Void.TYPE)
+    manager.slimMethod("b", resource, hidden = true)
+    val refresh = manager.slimMethod("d", Void.TYPE, hidden = true).apply { isAccessible = true }
+    fun singleton(owner: Class<*>) = owner.getDeclaredField("a").also {
+        require(it.type == owner && Modifier.isStatic(it.modifiers) && Modifier.isPublic(it.modifiers))
+    }
+    val nativeInstance = singleton(native)
+    val managerInstance = singleton(manager)
     val state = GuestStripState(gates)
     fun update(activity: Any?) {
         if (!main.isInstance(activity)) return
@@ -85,8 +85,4 @@ internal class GuestStripState(private val gates: SlimGates) {
         previous = next
         return next.takeIf { next != old && (next || old == true) }
     }
-}
-
-private inline fun guestSignature(block: () -> Unit) {
-    try { block() } catch (_: Exception) { } catch (_: LinkageError) { }
 }

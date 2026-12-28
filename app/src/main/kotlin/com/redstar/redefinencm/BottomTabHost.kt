@@ -1,28 +1,27 @@
 package com.redstar.redefinencm
 
-import java.lang.reflect.Modifier
 import java.util.IdentityHashMap
 
-// 9.6.43 hg0.h.a accepts 2–5 pages including main and mine. The pager's createFragment
+// 9.6.43 hg0.h.a / 9.6.48 xf0.h.a accepts 2–5 pages including main and mine. The pager's createFragment
 // handles precisely these route codes. Never guess a route from a translated caption.
 private val tabCodes = setOf("main", "mine", "follow", "social", "voice", "look", "fm",
     "explore", "publish", "search", "magent")
 
 internal fun installBottomTabs(loader: ClassLoader, gates: SlimGates, tabs: BottomTabs) {
-    try {
+    slimSignature {
         val info = loader.loadClass("$HOST_CODE.module.main.navigation.meta.BottomTabInfoVO")
-        val navigation = loader.loadClass("hg0.p\$a")
-        fun Class<*>.instance(name: String, result: Class<*>, vararg parameters: Class<*>) =
-            getDeclaredMethod(name, *parameters).also {
-                require(Modifier.isPublic(it.modifiers) && !Modifier.isStatic(it.modifiers) && it.returnType == result)
+        val code = info.slimMethod("getTabCode", String::class.java)
+        val title = info.slimMethod("getTabTitle", String::class.java)
+        val build = listOf("xf0.p\$a", "hg0.p\$a").firstNotNullOfOrNull { name ->
+            slimSignature {
+                val navigation = loader.loadClass(name)
+                navigation.slimMethod("A", Void.TYPE, java.lang.Boolean.TYPE)
+                navigation.slimMethod("r", String::class.java, Integer.TYPE)
+                navigation.slimMethod("v", Integer.TYPE, String::class.java)
+                navigation.slimMethod("w", Array<String>::class.java)
+                navigation.slimMethod("z", Void.TYPE, List::class.java, java.lang.Boolean.TYPE)
             }
-        val code = info.instance("getTabCode", String::class.java)
-        val title = info.instance("getTabTitle", String::class.java)
-        navigation.instance("A", Void.TYPE, java.lang.Boolean.TYPE)
-        navigation.instance("r", String::class.java, Integer.TYPE)
-        navigation.instance("v", Integer.TYPE, String::class.java)
-        navigation.instance("w", Array<String>::class.java)
-        val build = navigation.instance("z", Void.TYPE, List::class.java, java.lang.Boolean.TYPE)
+        } ?: return
 
         // Both cached A() and refreshed V() enter z *before* it generates drawables, tabPosition
         // and MainNavigationState. The pager, selected page and code lookup all read this state.
@@ -44,8 +43,5 @@ internal fun installBottomTabs(loader: ClassLoader, gates: SlimGates, tabs: Bott
             val filtered = tabs.filter(source, rows::get)
             if (filtered === source) null else listOf(filtered, args[1])
         }
-    } catch (_: ReflectiveOperationException) { /* Optional host feature. */ }
-    catch (_: IllegalArgumentException) { /* Signature changed. */ }
-    catch (_: SecurityException) { }
-    catch (_: LinkageError) { }
+    }
 }

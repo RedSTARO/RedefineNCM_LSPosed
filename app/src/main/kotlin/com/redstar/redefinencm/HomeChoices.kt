@@ -1,28 +1,19 @@
 package com.redstar.redefinencm
 
-import java.lang.reflect.Modifier
+import java.lang.reflect.Method
 import org.json.JSONArray
 import org.json.JSONObject
 
-private inline fun homeBinding(install: () -> Unit) {
-    try { install() } catch (_: ReflectiveOperationException) { } catch (_: LinkageError) { }
-}
-
 internal fun installHomeChoices(loader: ClassLoader, gates: SlimGates) {
     val framework = "$HOST_CODE.discovery.view.newframework"
-    // 9.6.43 classes16: both ArkFragmentV3 paths merge server and injected tabs here,
-    // before Zc, W0 and setupWithViewPager2. Don't edit the stored list or pager separately.
-    homeBinding {
-        val manager = loader.loadClass("$framework.model.InjectedTabManager")
-        val merge = manager.getDeclaredMethod("applyInjections", List::class.java)
-        val tab = loader.loadClass("$framework.model.DiscoveryTabInfoV3")
+    fun channels(sourceMethod: Method, model: String) {
+        val tab = loader.loadClass("$framework.model.$model")
         val base = loader.loadClass("$HOST_CODE.module.strategy.meta.DiscoveryBaseTabInfo")
-        if (tab.superclass != base || merge.returnType != List::class.java || Modifier.isStatic(merge.modifiers)) return@homeBinding
-        val code = base.getDeclaredMethod("getCode")
-        val title = base.getDeclaredMethod("getTitle")
-        val type = base.getDeclaredMethod("getUrlType")
-        if (listOf(code, title, type).any { it.returnType != String::class.java }) return@homeBinding
-        gates.filterResult(merge) { value ->
+        require(tab.superclass == base)
+        val code = base.slimMethod("getCode", String::class.java)
+        val title = base.slimMethod("getTitle", String::class.java)
+        val type = base.slimMethod("getUrlType", String::class.java)
+        gates.filterResult(sourceMethod) { value ->
             val source = value as? List<*> ?: return@filterResult value
             filterDiscoveryTabs(source, gates) { item ->
                 if (!tab.isInstance(item)) null else DiscoveryChoice(
@@ -30,17 +21,42 @@ internal fun installHomeChoices(loader: ClassLoader, gates: SlimGates) {
             }
         }
     }
+
+    // V2 caches the loader result in mTabData *inside* getTabData. Filter before that
+    // assignment so the tab bar, pager and selected index share the same list. The field
+    // identifies the dedicated loader (pq.a in 9.6.43, hq.a in 9.6.48) in either build.
+    slimSignature {
+        val fragment = loader.loadClass("$framework.ArkFragmentV2")
+        fragment.slimMethod("getTabData", List::class.java, hidden = true)
+        fragment.slimMethod("getTabDataList", List::class.java)
+        val delegate = fragment.getDeclaredField("mDataLoaderDelegate").type
+        delegate.slimMethod("b", Integer.TYPE, List::class.java)
+        delegate.slimMethod("c", List::class.java)
+        channels(delegate.slimMethod("f", List::class.java, String::class.java), "DiscoveryTabInfo")
+    }
+    // Both V3 paths merge injected and server tabs before indexing the pager.
+    slimSignature {
+        val manager = loader.loadClass("$framework.model.InjectedTabManager")
+        channels(manager.slimMethod("applyInjections", List::class.java, List::class.java), "DiscoveryTabInfoV3")
+    }
     // Gate only the atmosphere hint. The same delegate dispatches unrelated second-floor hints.
-    for ((owner, name) in listOf("$framework.delegate.ArkCommonDelegateV3" to "o1",
-        "$framework.delegate.RecommendCommonDelegate" to "U0", "$HOST_CODE.fragment.QuickListenFragment" to "vi")) {
-        homeBinding {
-            val hint = loader.loadClass("$HOST_CODE.module.hint.meta.Hint")
-            val position = hint.getMethod("getPosition")
-            val code = position.returnType.getMethod("getCode")
-            val target = loader.loadClass(owner).getDeclaredMethod(name, hint, String::class.java)
-            if (target.returnType != Void.TYPE || code.returnType != String::class.java) return@homeBinding
+    slimSignature {
+        val hint = loader.loadClass("$HOST_CODE.module.hint.meta.Hint")
+        val position = hint.slimMethod("getPosition", loader.loadClass("$HOST_CODE.module.hint.meta.HintPosition"))
+        val code = position.returnType.slimMethod("getCode", String::class.java)
+        for ((owner, names) in listOf(
+            "$framework.delegate.ArkCommonDelegateV3" to listOf("j1", "o1"),
+            "$framework.delegate.RecommendCommonDelegate" to listOf("V0", "U0"),
+            "$HOST_CODE.fragment.QuickListenFragment" to listOf("Dh", "vi"),
+        )) {
+            val delegate = slimSignature { loader.loadClass(owner) } ?: continue
+            val target = names.firstNotNullOfOrNull { name ->
+                slimSignature { delegate.slimMethod(name, Void.TYPE, hint, String::class.java, hidden = true) }
+            } ?: continue
             gates.before(target) { _, args ->
-                gates.off(4) && args.firstOrNull()?.let { position.invoke(it) }?.let { code.invoke(it) } == "HOME_ATMOSPHERE_POSITION"
+                val value = args.firstOrNull()
+                gates.off(4) && hint.isInstance(value) &&
+                    position.invoke(value)?.let { code.invoke(it) } == "HOME_ATMOSPHERE_POSITION"
             }
         }
     }
