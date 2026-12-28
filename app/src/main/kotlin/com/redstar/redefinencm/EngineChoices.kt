@@ -2,7 +2,7 @@ package com.redstar.redefinencm
 
 import java.lang.reflect.Modifier
 
-/** 9.6.43: gate new sessions at their feature owners, never the shared mic factory or JNI. */
+/** Gate new sessions at their feature owners, never the shared mic factory or JNI. */
 internal fun installEngineChoices(loader: ClassLoader, gates: SlimGates) {
     fun bind(name: String, install: (Class<*>) -> Unit) {
         try {
@@ -50,13 +50,19 @@ internal fun installEngineChoices(loader: ClassLoader, gates: SlimGates) {
         val join = push.entry("joinChannel", text, text)
         for (method in listOf(create, setup, join)) gates.before(method) { _, _ -> gates.off(53) }
     }
-    // classes10: PK acquires the mic and joins in x2. LivePushStreamManager.n0 switches
-    // engines before E initializes RTC. Skip only its two RTC cases, not normal push/teardown.
+    // PK room setup and the private startRtc method moved together. The old w still
+    // exists in 9.6.48, but is an unrelated data source.
     val pk = "com.netease.play.livepage.multiplepk"
-    bind("$pk.w") { manager ->
-        val start = manager.entry("x2", loader.loadClass("$pk.MultipleRtcToken"), hidden = true)
-        gates.before(start) { _, _ -> gates.off(53) }
+    fun pkStart(owner: String, configure: String, start: String) = slimSignature {
+        val manager = loader.loadClass("$pk.$owner")
+        manager.entry(configure, loader.loadClass("$pk.RtcRoomConfig"), hidden = true)
+        manager.entry(start, loader.loadClass("$pk.MultipleRtcToken"), hidden = true)
     }
+    val start = pkStart("u", "o1", "S1") ?: pkStart("w", "M1", "x2")
+    if (start != null) gates.before(start) { _, _ -> gates.off(53) }
+
+    // Only 9.6.43 has this engine switch. Do not substitute the 9.6.48 push/teardown
+    // methods: they are not equivalent to the two RTC branches in n0.
     bind("wm3.g") { manager ->
         val listener = loader.loadClass("fv.s")
         val channel = loader.loadClass("fv.c")

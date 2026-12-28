@@ -18,9 +18,20 @@ class EngineChoicesTest {
         fun createSession(id: String, sdk: String, biz: String, engine: Int) {}
         fun setupSession(id: String, channel: String, user: String, anchor: String) {}
         fun joinChannel(id: String, channel: String) {}
+        private fun M1(config: Scene) {}
         private fun x2(token: Scene) {}
         fun E(listener: Scene, mode: Scene, channel: Scene) {}
         fun n0(type: Int, listener: Scene, channel: Scene) {}
+    }
+
+    private class NewPk {
+        private fun o1(config: Scene) {}
+        private fun S1(token: Scene) {}
+    }
+
+    private class ChangedPk {
+        private fun o1(config: Scene) = false
+        private fun S1(token: Scene) {}
     }
 
     private class Recorder : SlimGates {
@@ -37,10 +48,11 @@ class EngineChoicesTest {
         }
     }
 
-    private fun install(missing: String? = null): Recorder {
+    private fun install(missing: String? = null, pk: Class<*> = ChangedPk::class.java): Recorder {
         val loader = object : ClassLoader() {
             override fun loadClass(name: String): Class<*> {
                 if (name == missing) throw NoClassDefFoundError(name)
+                if (name == "com.netease.play.livepage.multiplepk.u") return pk
                 check(name.startsWith("com.netease.play.") || name.startsWith("$HOST_CODE.media.record.widget.") ||
                     name in setOf("wm3.g", "fv.c", "fv.f", "fv.s"))
                 return Scene::class.java
@@ -77,5 +89,19 @@ class EngineChoicesTest {
         assertFalse("start" in gates.before)
         assertTrue("createSession" in gates.before)
         assertTrue("startNeEngine" in gates.before)
+    }
+
+    @Test fun newPkMustMatchBothPrivateMethodsAndDoesNotRequireTheOldPushManager() {
+        val gates = install(missing = "wm3.g", pk = NewPk::class.java)
+        assertEquals(setOf("startNeEngine", "start", "createSession", "setupSession", "joinChannel", "S1"),
+            gates.before.keys)
+        val start = gates.before.getValue("S1")
+        assertFalse(start(null, listOf(Scene())))
+        gates.disabled += 53
+        assertTrue(start(null, listOf(Scene())))
+        val changed = install(missing = "com.netease.play.livepage.multiplepk.w")
+        assertFalse("S1" in changed.before)
+        assertFalse("x2" in changed.before)
+        assertTrue("start" in changed.before)
     }
 }

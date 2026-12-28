@@ -23,11 +23,25 @@ class DrawerSlimTest {
     class Page
     @Suppress("UNUSED_PARAMETER")
     class Model {
-        fun M1(page: Page) = arrayListOf<Any>()
+        private fun M1(page: Page) = arrayListOf<Any>()
         fun N1(rows: ArrayList<Any>) = rows
-        fun s3(area: Area) {}
+        private fun s3(area: Area) {}
         fun B3(resources: Resources) {}
         fun u2(): Resources? = null
+    }
+    class NewPage
+    @Suppress("UNUSED_PARAMETER")
+    class NewModel {
+        private fun o1(page: NewPage) = arrayListOf<Any>()
+        fun p1(rows: ArrayList<Any>) = rows
+        private fun U2(area: Area) {}
+        fun S3(area: Area) {} // Changes the repository, not the presentation.
+    }
+    @Suppress("UNUSED_PARAMETER")
+    class IncompleteModel {
+        private fun o1(page: NewPage) = arrayListOf<Any>()
+        fun p1(rows: ArrayList<Any>) = rows
+        private fun U2(area: Area) = true
     }
 
     private val loader = object : ClassLoader() {
@@ -52,8 +66,9 @@ class DrawerSlimTest {
     private val updates = mutableMapOf<String, (Any?, List<Any?>) -> List<Any?>?>()
     private lateinit var drawer: (Any?) -> Any?
 
-    init {
-        installDrawerSlim(loader, object : SlimGates {
+    private fun install(host: ClassLoader) {
+        updates.clear()
+        installDrawerSlim(host, object : SlimGates {
             override fun blocked(id: String, group: String, title: String, evidence: String): Boolean {
                 hits[id] = evidence
                 return id in off
@@ -63,6 +78,17 @@ class DrawerSlimTest {
                 updates[method.name] = intercept
             }
         })
+    }
+
+    init { install(loader) }
+
+    private fun withNewShortcuts(model: Class<*>, legacy: Boolean = false) = object : ClassLoader() {
+        override fun loadClass(name: String): Class<*> = when (name) {
+            "mg2.g" -> model
+            "va2.d" -> NewPage::class.java
+            "ui2.g" -> if (legacy) Model::class.java else throw ClassNotFoundException(name)
+            else -> loader.loadClass(name)
+        }
     }
 
     @Test fun deviceToolsDoNotRemoveAlarmOrBluetoothPrivacyControls() {
@@ -131,6 +157,35 @@ class DrawerSlimTest {
         assertEquals(next.dragonBalls, refresh.dragonBalls)
         assertEquals(3, source.dragonBalls.size)
         assertSame(source, header.last())
+    }
+
+    @Test fun newShortcutsApplyToHeadersAndLiveDataWithoutTouchingTheRepository() {
+        install(withNewShortcuts(NewModel::class.java))
+        assertEquals(setOf("p1", "U2"), updates.keys)
+        val bought = Ball("BOUGHT", "会员")
+        val cloud = Ball("PRIVATE_CLOUD", "私人云盘")
+        val source = Area(listOf(bought, Ball("VIP", "会员"), cloud), emptyList(), null, Primary(), 2)
+        val playlist = Any()
+        val header = arrayListOf(playlist, source)
+        val initial = updates.getValue("p1")
+        val refresh = updates.getValue("U2")
+        assertNull(initial(null, listOf(header)))
+        off += "mine.vip"
+        val next = initial(null, listOf(header))!!.single() as ArrayList<*>
+        assertSame(playlist, next.first())
+        assertSame(source, header.last())
+        assertEquals(listOf(bought, cloud), (next.last() as Area).dragonBalls)
+        assertEquals(listOf(bought, cloud), (refresh(null, listOf(source))!!.single() as Area).dragonBalls)
+        assertEquals(3, source.dragonBalls.size)
+        off.clear()
+        assertNull(refresh(null, listOf(source)))
+    }
+
+    @Test fun incompleteNewFamilyCannotLeaveAHalfBoundHeaderOrMixVersions() {
+        install(withNewShortcuts(IncompleteModel::class.java))
+        assertTrue(updates.isEmpty())
+        install(withNewShortcuts(IncompleteModel::class.java, legacy = true))
+        assertEquals(setOf("N1", "s3", "B3"), updates.keys)
     }
 
     @Test fun bannerRefreshDistinguishesTypesAndCanClearTheEntirePreviousCard() {

@@ -100,7 +100,6 @@ private fun bindDrawer(loader: ClassLoader, gates: SlimGates) {
 // Filter only the presentation model, not MyMusicDragonBallArea.getDragonBalls(): the repository
 // mutates the latter during initialization, and uses the complete list for customization.
 private fun bindMineShortcuts(loader: ClassLoader, gates: SlimGates) {
-    val model = loader.loadClass("ui2.g")
     val list = List::class.java
     val area = loader.loadClass("$META.MyMusicDragonBallArea")
     val ball = loader.loadClass("$META.MyMusicDragonBall")
@@ -141,17 +140,24 @@ private fun bindMineShortcuts(loader: ClassLoader, gates: SlimGates) {
         return constructor.newInstance(kept, resources.invoke(value), add.invoke(value), entrance.invoke(value), hide.invoke(value))
     }
 
-    // M1 hands N1 only header modules, *before* adding playlist rows. s3 is the independent refresh.
+    // M1 → N1 (9.6.43) / o1 → p1 (9.6.48) hands over just the header, before
+    // adding playlist rows. Resolve its independent LiveData writer in the same family.
     val array = ArrayList::class.java
-    model.instance("M1", array, loader.loadClass("cd2.d"))
-    gates.replaceArgs(model.instance("N1", array, array)) { _, args ->
+    fun family(owner: String, page: String, build: String, header: String, refresh: String) = slimSignature {
+        val model = loader.loadClass(owner)
+        model.slimMethod(build, array, loader.loadClass(page), hidden = true)
+        model.slimMethod(header, array, array) to model.slimMethod(refresh, Void.TYPE, area, hidden = true)
+    }
+    val (header, refresh) = family("mg2.g", "va2.d", "o1", "p1", "U2")
+        ?: family("ui2.g", "cd2.d", "M1", "N1", "s3") ?: return
+    gates.replaceArgs(header) { _, args ->
         val rows = args.singleOrNull() as? ArrayList<*> ?: return@replaceArgs null
         val index = rows.indexOfFirst(area::isInstance)
         if (index < 0) return@replaceArgs null
         val next = project(rows[index])
         if (next === rows[index]) null else listOf(ArrayList<Any?>(rows).apply { set(index, next) })
     }
-    gates.replaceArgs(model.instance("s3", Void.TYPE, area)) { _, args ->
+    gates.replaceArgs(refresh) { _, args ->
         val original = args.singleOrNull()
         val next = project(original)
         if (next === original) null else listOf(next)
