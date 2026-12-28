@@ -122,7 +122,7 @@ internal fun JSONObject.blockedHomeSection(gates: SlimGates): Boolean {
     return gates.off(option)
 }
 
-private fun JSONObject.filteredMixBlock(gates: SlimGates): JSONObject? {
+internal fun JSONObject.filteredMixBlock(gates: SlimGates): JSONObject? {
     if (blockedMixSearchCard(this, gates)) return null
     // RecommendFragment$a, MixSearchFragment$h and FeatureFragment$g ultimately use n8.
     // Match Banner.isAdBanner; music and editorial slides share the same arrays.
@@ -157,6 +157,7 @@ private fun JSONObject.filteredMixBlock(gates: SlimGates): JSONObject? {
     val tiles = group.optJSONArray("resources") ?: return this
     if (tiles.length() !in 1..48) return this
     val kept = JSONArray()
+    var removedDaily = false
     for (i in 0 until tiles.length()) {
         val tile = tiles.optJSONObject(i)
         val option = when (tile?.opt("moduleType")) {
@@ -171,10 +172,14 @@ private fun JSONObject.filteredMixBlock(gates: SlimGates): JSONObject? {
             else -> null
         }
         if (option == null || option !in 8..10 || !gates.off(option)) kept.put(tiles.opt(i))
+        else if (option == 8) removedDaily = true
     }
     if (kept.length() == tiles.length()) return this
     if (kept.length() == 0) return null
-    return copyReplacing("dslData", dsl.copyReplacing("blockResource", group.copyReplacing("resources", kept)))
+    val projected = group.copyReplacing("resources", kept)
+    // This is the shared section heading, not the separate title on the daily tile.
+    if (removedDaily && group.opt("title") == "每日推荐") projected.put("title", "推荐")
+    return copyReplacing("dslData", dsl.copyReplacing("blockResource", projected))
 }
 
 internal fun filteredMixArgs(args: List<Any?>, gates: SlimGates): List<Any?>? {

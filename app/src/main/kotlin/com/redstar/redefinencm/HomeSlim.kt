@@ -24,7 +24,10 @@ internal fun installHomeSlim(loader: ClassLoader, gates: SlimGates) {
             parser.slimMethod("a", loader.loadClass("com.netease.luna.cm.container.Block"), JSONObject::class.java)
             parser.slimMethod("h", page, JSONObject::class.java, flag)
         }
-    }?.let { parse -> gates.replaceArgs(parse) { _, args -> filteredMixArgs(args, gates) } }
+    }?.let { parse ->
+        gates.replaceArgs(parse) { _, args -> filteredMixArgs(args, gates) }
+        slimSignature { bindPreloadedRecommendations(loader, parse.declaringClass, gates) }
+    }
 }
 
 // Identifiers are DiscoveryBlock constants, including the original HOMPAGE spelling. Neither
