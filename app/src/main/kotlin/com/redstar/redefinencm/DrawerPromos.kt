@@ -127,10 +127,16 @@ internal class DrawerPromoLayout {
             val body = button?.group(0)
             if (body != null && body.childCount in 1..6 && button.height in list.dp(36)..list.dp(68)) {
                 val title = body.mineTitle()
-                // The low-price offer keeps its own row when the campaign subtitle rotates
-                // away. Do not depend on the subtitle, or match the ordinary membership card.
-                if (title == "1分钱领会员" &&
-                    gates.promo("sidebar_offer", "侧栏低价领会员推广", "rn-sidebar · 低价领会员行")) {
+                // The timer opens an RN sheet, not MusicTimeCloseSettingActivity. Filter
+                // these exact service rows independently of their rotating ad captions.
+                val remove = when (title) {
+                    "商城" -> gates.off(49)
+                    "装扮中心" -> gates.off(50)
+                    "定时关闭" -> gates.off(60)
+                    "1分钱领会员" -> gates.promo("sidebar_offer", "侧栏低价领会员推广", "rn-sidebar · 低价领会员行")
+                    else -> false
+                }
+                if (remove) {
                     hide += cell
                     removed += cell.height
                     continue

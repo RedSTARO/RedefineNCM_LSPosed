@@ -18,7 +18,9 @@ class DrawerPromosTest {
     private val list = FrameLayout(context).apply { layout(0, 0, 400, 280) }
     private val layout = DrawerPromoLayout()
     private val blocked = mutableSetOf<String>()
+    private val disabled = mutableSetOf<Int>()
     private val gates = object : SlimGates {
+        override fun off(number: Int) = number in disabled
         override fun blocked(id: String, group: String, title: String, evidence: String): Boolean {
             assertEquals(45, parentChoice(id))
             assertFalse("private" in "$group$title$evidence")
@@ -114,6 +116,30 @@ class DrawerPromosTest {
         offer.title().text = "1分钱领会员订单"
         update()
         assertEquals(View.VISIBLE, offer.visibility)
+    }
+
+    @Test fun businessRowsDoNotDependOnAdCaptionsAndKeepTheOriginalSettingsTarget() {
+        shell.title().text = "商城"
+        offer.title().text = "装扮中心"
+        orders.title().text = "定时关闭"
+        disabled.addAll(listOf(49, 50, 60))
+        update(); update()
+        assertTrue(rows.take(3).all { it.visibility == View.GONE })
+        assertEquals(0, settings.top)
+        assertEquals(130, list.height)
+        disabled.remove(49)
+        update()
+        assertEquals(View.VISIBLE, shell.visibility)
+        assertEquals(50, settings.top)
+        orders.title().text = "定时关闭设置说明"
+        update()
+        assertEquals(View.VISIBLE, orders.visibility)
+        assertEquals(50, orders.top)
+        assertEquals(100, settings.top)
+        layout.clear()
+        assertEquals(150, settings.top)
+        assertTrue(rows.all { it.visibility == View.VISIBLE })
+        assertEquals(280, list.height)
     }
 
     @Test fun doNotRestoreVisibilityOwnedByTheHost() {
