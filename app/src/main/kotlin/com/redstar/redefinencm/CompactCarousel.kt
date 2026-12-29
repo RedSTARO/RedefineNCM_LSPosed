@@ -2,6 +2,7 @@
 
 package com.redstar.redefinencm
 
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsoluteLayout
@@ -20,6 +21,16 @@ internal fun compactCoverSize(width: Int, height: Int, density: Float, cover: In
     return target.takeIf { it >= dp(116) && cover >= maxOf(dp(200), it + dp(32)) }
 }
 
+/** Keep the first card's title above an overlapping mini player, including after a side swap.
+ * On short windows use the lower part of the artwork for the original caption instead of
+ * shrinking its text/buttons. The next row remains reachable through the host's scroll. */
+internal fun cardHeight(side: Int, caption: Int, available: Int, density: Float): Int {
+    val regular = side + caption
+    val limit = available - (8 * density).roundToInt()
+    if (limit >= regular || limit < caption + (64 * density).roundToInt()) return regular
+    return limit
+}
+
 /** All changes are to the holder's real layout parameters, including its hit box. GX does
  * not expose a reversible template-width API. Never change the shared template/cache, swap
  * the adapter, rebind song data or shrink the text with a scale on the whole item. */
@@ -30,6 +41,8 @@ internal class CompactCarousel private constructor(
     private val cover: Int,
     private val target: Int,
     private val labelHeight: Int,
+    private val cardHeight: Int,
+    private val clearance: Int,
 ) {
     private val width = feed.width
     private val height = feed.height
@@ -42,7 +55,7 @@ internal class CompactCarousel private constructor(
     private val fallback = Runnable { restore() }
 
     companion object {
-        fun bind(feed: ViewGroup, row: ViewGroup, list: ViewGroup): CompactCarousel? {
+        fun bind(feed: ViewGroup, row: ViewGroup, list: ViewGroup, clearance: Int): CompactCarousel? {
             if (row.width != feed.width || list.width < row.width || list.childCount !in 2..12 ||
                 list.layoutDirection != View.LAYOUT_DIRECTION_LTR || list.left != 0 || list.top < 0 ||
                 list.bottom > row.height || list.javaClass.name != "com.alibaba.gaiax.render.view.container.GXScrollView") return null
@@ -54,7 +67,9 @@ internal class CompactCarousel private constructor(
             if (labelHeight !in feed.dp(32)..feed.dp(90)) return null
             val target = compactCoverSize(feed.width, feed.height, feed.resources.displayMetrics.density,
                 cover, row.height - cover) ?: return null
-            val strip = CompactCarousel(feed, row, list, cover, target, labelHeight)
+            val height = cardHeight(target, labelHeight, feed.height - clearance - list.top,
+                feed.resources.displayMetrics.density)
+            val strip = CompactCarousel(feed, row, list, cover, target, labelHeight, height, clearance)
             return try {
                 if (strip.prepare()) strip else null.also { strip.restore() }
             } catch (_: RuntimeException) { strip.restore(); null }
@@ -73,25 +88,26 @@ internal class CompactCarousel private constructor(
             header.javaClass.simpleName != "GXView" || footer.javaClass.simpleName != "GXView") return false
         for (index in 0 until list.childCount) if (!attach(list.group(index) ?: return false)) return false
         if (!observeChildren()) return false
-        val reduction = cover - target
+        val reduction = cover + labelHeight - cardHeight
         // Preserve the verified header and footer height, moving only the latter upwards.
         geometry.resize(header, width, header.height)
         geometry.resize(footer, width, footer.height)
         if (!geometry.move(footer, y = footer.top - reduction)) return false
-        geometry.resize(list, width, target + labelHeight)
+        geometry.resize(list, width, cardHeight)
         geometry.resize(block, width, block.height - reduction)
         geometry.resize(root, width, root.height - reduction)
         geometry.resize(row, row.layoutParams.width, row.height - reduction)
         // One layout pass for all already-visible children. Later holders are adjusted
         // between RecyclerView's attach and measure steps without calling requestLayout.
         installed = true
-        android.util.Log.d(TAG, "Carousel $cover -> $target, ${holders.size} items")
+        android.util.Log.d(TAG, "Carousel $cover -> ${target}x$cardHeight, ${holders.size} items")
         feed.requestLayout()
         return true
     }
 
-    fun update(): Boolean {
-        if (width != feed.width || height != feed.height || list.parent !== row.group(0)?.group(0)) return false
+    fun update(reserved: Int): Boolean {
+        if (width != feed.width || height != feed.height || clearance != reserved ||
+            list.parent !== row.group(0)?.group(0)) return false
         if (unsupported) return true // leave this template native until the holder is recycled
         if (!geometry.owned() || holders.values.any { !it.owned() }) disable()
         return true
@@ -113,7 +129,7 @@ internal class CompactCarousel private constructor(
             .mapNotNull { bar.group(it) }.singleOrNull { it.getChildAt(0) is TextView } ?: return false
         val changes = CarouselLayout()
         holders[item] = changes
-        val h = target + labelHeight
+        val h = cardHeight
         for (i in 0 until button.childCount) {
             val layer = button.getChildAt(i)
             if (layer === bar || layer.visibility == View.GONE) continue
@@ -130,7 +146,8 @@ internal class CompactCarousel private constructor(
         changes.resize(button, target, h)
         val start = minOf((caption.layoutParams as? AbsoluteLayout.LayoutParams)?.x ?: return false, bar.dp(12))
         var end = target - bar.dp(8)
-        if (!changes.move(bar, y = target)) return false
+        if (!changes.move(bar, y = h - labelHeight)) return false
+        if (h < target + labelHeight) changes.captionBackdrop(bar)
         if (bar !== caption) {
             changes.resize(bar, target, labelHeight)
             for (index in 0 until bar.childCount) {
@@ -214,6 +231,13 @@ internal class CompactCarousel private constructor(
 private class CarouselLayout {
     private val undo = mutableListOf<() -> Unit>()
     private val checks = mutableListOf<() -> Boolean>()
+
+    fun captionBackdrop(bar: View) {
+        if (bar.background != null) return
+        val shade = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x99000000.toInt(), 0xDC000000.toInt()))
+        bar.background = shade
+        undo += { if (bar.background === shade) bar.background = null }
+    }
 
     fun resize(view: View, width: Int, height: Int) {
         val params = view.layoutParams

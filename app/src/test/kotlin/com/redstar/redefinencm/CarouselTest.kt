@@ -14,6 +14,12 @@ class CarouselTest {
         assertEquals(659, cover + extra)
     }
 
+    @Test fun overlaidMiniPlayerLeavesSpaceForCaptionAndControls() {
+        assertEquals(346, cardHeight(417, 121, 701 - 292 - 42, 2.625f))
+        assertEquals(538, cardHeight(417, 121, 701 - 42, 2.625f))
+        assertEquals(538, cardHeight(417, 121, 120, 2.625f))
+    }
+
     @Test fun heightCapsTheCoverButNeverCreatesTinyItems() {
         assertEquals(139, compactCoverSize(700, 239, 1f, 260, 92))
         assertNull(compactCoverSize(700, 210, 1f, 260, 92))

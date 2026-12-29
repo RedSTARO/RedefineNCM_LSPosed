@@ -16,6 +16,22 @@ internal class HomeRecommendations(private val feed: ViewGroup, private val wind
     private var listening = false
     private var firstVisible: View? = null
     private var lastVisible: View? = null
+    private var mini: View? = null
+    private val location = IntArray(2)
+    private var checkedRoot: View? = null
+    private fun dockOverlap(): Int {
+        val window = window() ?: return 0
+        if (window.height >= 520 * window.density || MINI == 0) return 0
+        val root = feed.rootView
+        if (root !== checkedRoot || mini?.isAttachedToWindow == false) {
+            checkedRoot = root
+            mini = root.findViewById(MINI)
+        }
+        val bar = mini?.takeIf { it.isShown && it.height > 0 } ?: return 0
+        bar.getLocationInWindow(location)
+        // Use fixed window boundaries, not the current scroll position or pull-to-refresh offset.
+        return (window.height - location[1]).coerceIn(0, feed.dp(148))
+    }
     val attached get() = feed.isAttachedToWindow
 
     override fun update() {
@@ -25,15 +41,16 @@ internal class HomeRecommendations(private val feed: ViewGroup, private val wind
         }
         firstVisible = feed.getChildAt(0)
         lastVisible = feed.getChildAt(feed.childCount - 1)
+        val clearance = dockOverlap()
         for (i in 0 until feed.childCount) {
             val row = feed.group(i) ?: continue
             val current = compact[row]
             if (current != null) {
-                if (!current.update()) releaseCompact(row)
+                if (!current.update(clearance)) releaseCompact(row)
                 continue
             }
             val carousel = row.carousel() ?: continue
-            val strip = CompactCarousel.bind(feed, row, carousel) ?: continue
+            val strip = CompactCarousel.bind(feed, row, carousel, clearance) ?: continue
             compact[row] = strip
             row.addOnAttachStateChangeListener(this)
         }
