@@ -1,7 +1,9 @@
 // From RedefineNCM_KMP@8c2cc52 (lyric/LyricStateOverlay), adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// Modified 2026-12-29: preserve room for Retry on narrow playback panes.
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +41,10 @@ internal fun BoxScope.LyricStateOverlay(
 ) {
     // The lyric page is dark whatever the app theme is; its panels follow the page.
     MaterialTheme(colorScheme = DarkColors) {
-        LyricStateOverlayPanels(state, selection, hasMedia, onRetry)
+        BoxWithConstraints(Modifier.align(Alignment.Center)) {
+            LyricStateOverlayPanels(state, selection, hasMedia, onRetry,
+                compact = maxWidth < 320.dp)
+        }
     }
 }
 
@@ -49,10 +54,11 @@ private fun BoxScope.LyricStateOverlayPanels(
     selection: Selection,
     hasMedia: Boolean,
     onRetry: () -> Unit,
+    compact: Boolean,
 ) {
     val stateModifier = Modifier
         .align(Alignment.Center)
-        .padding(horizontal = 32.dp)
+        .padding(horizontal = if (compact) 8.dp else 32.dp)
     if (hasMedia && state == LyricsState.Loading) {
         // This branch leaves immediately on completion or a new selection. Keep the lyric
         // pane quiet on ordinary switches, and never keep the previous song's lines on screen.

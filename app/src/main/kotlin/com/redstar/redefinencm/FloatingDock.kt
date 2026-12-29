@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.redstar.adaptive.WindowFrame
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -28,6 +29,7 @@ internal class FloatingDock(activity: Activity) : AutoCloseable {
     private var listening = false
     private var failed = false
     private var layout: NativeDock? = null
+    private var window: WindowFrame? = null
     private var placement: DockPlacement? = null
     private var generation = 0
     private var right = true
@@ -47,6 +49,12 @@ internal class FloatingDock(activity: Activity) : AutoCloseable {
         if (key == null || key == Options.FLOATING_DOCK) guarded { syncPreference() }
     }
     val tracksTaps get() = listening && placement?.moves == true
+
+    fun windowChanged(frame: WindowFrame?) = guarded {
+        if (window == frame) return@guarded
+        window = frame
+        if (listening) updateLayout()
+    }
 
     fun resume() = guarded {
         if (resumed) return@guarded
@@ -112,8 +120,11 @@ internal class FloatingDock(activity: Activity) : AutoCloseable {
             val left = ((insets?.left ?: 0) - (x - location[0])).coerceAtLeast(0)
             val right = ((insets?.right ?: 0) - (location[0] + decor.width - x - dock.root.width)).coerceAtLeast(0)
             val bottom = ((insets?.bottom ?: 0) - (location[1] + decor.height - y - dock.root.height)).coerceAtLeast(0)
-            dockPlacement(dock.root.width, dock.root.height, dock.nav.resources.displayMetrics.density,
-                dock.nav.resources.configuration.fontScale, dock.nav.childCount, left, right, bottom)
+            val frame = window
+            val imeOverlap = frame != null && frame.ime && frame.height - frame.imeBottom < y + dock.root.height - bottom
+            if (imeOverlap) null else dockPlacement(dock.root.width, dock.root.height, dock.nav.resources.displayMetrics.density,
+                dock.nav.resources.configuration.fontScale, dock.nav.childCount, left, right, bottom,
+                dock.root.verticalFold(frame))
         } else null
         if (next == null) {
             if (placement != null) {
@@ -131,7 +142,7 @@ internal class FloatingDock(activity: Activity) : AutoCloseable {
             placement = next
             position = next.x(right)
         }
-        val remeasuring = dock.fit(next)
+        val remeasuring = dock.fit(next, window != null)
         dock.place(position)
         if (changedPlacement && remeasuring && !deferringDraw) {
             decor.viewTreeObserver.addOnPreDrawListener(preDraw)
@@ -192,13 +203,14 @@ internal class FloatingDock(activity: Activity) : AutoCloseable {
         val x = rawX - location[0]
         val y = rawY - location[1]
         if (x < 0f || x >= dock.root.width || y < 0f || y >= dock.root.height) return null
-        return x >= dock.root.width / 2f
+        val fold = dock.root.verticalFold(window)
+        return if (fold == null) x >= dock.root.width / 2f else x >= (fold.before + fold.after) / 2f
     }
 
     private fun slide() {
         val target = placement?.x(right) ?: return
         stopMotion()
-        if (position == target || !ValueAnimator.areAnimatorsEnabled()) {
+        if (position == target || !ValueAnimator.areAnimatorsEnabled() || window?.hinge?.vertical == true) {
             place(target)
             return
         }
@@ -264,6 +276,7 @@ internal data class DockPlacement(val width: Int, val left: Int, val right: Int,
 
 internal fun dockPlacement(
     width: Int, height: Int, density: Float, fontScale: Float, tabs: Int, safeLeft: Int, safeRight: Int, safeBottom: Int,
+    fold: PageFold? = null,
 ): DockPlacement? {
     fun dp(value: Int) = (value * density).roundToInt()
     if (tabs !in 2..7 || height - safeBottom < dp(240)) return null
@@ -275,6 +288,18 @@ internal fun dockPlacement(
     val desired = if (wide) minOf(dp(420), (safeWidth * 0.58f).roundToInt()) else available
     val compact = desired.coerceIn(minimum, minOf(available, maxOf(minimum, dp(420))))
     val lift = dp(8) + safeBottom
+    if (fold != null) {
+        val fromLeft = safeLeft + dp(12)
+        val fromRight = width - safeRight - dp(12)
+        val first = fold.before - fromLeft
+        val second = fromRight - fold.after
+        // Shift between panes only if each holds a complete dock. Never split its touch targets.
+        val size = minOf(compact, if (minOf(first, second) >= minimum) minOf(first, second) else maxOf(first, second))
+        if (size < minimum) return null
+        val firstX = if (size <= first) fromLeft else fromRight - size
+        val secondX = if (size <= second) fromRight - size else fromLeft
+        return DockPlacement(size, firstX, secondX, lift, safeBottom)
+    }
     if (!wide || available - compact < dp(48)) {
         val center = safeLeft + (safeWidth - compact) / 2
         return DockPlacement(compact, center, center, lift, safeBottom)
@@ -362,7 +387,7 @@ private class NativeDock(
         return x >= location[0] && x < location[0] + view.width && y >= location[1] && y < location[1] + view.height
     }
 
-    fun fit(plan: DockPlacement): Boolean {
+    fun fit(plan: DockPlacement, adaptive: Boolean): Boolean {
         var changed = false
         parts.forEach {
             if (it.fit(plan.width, plan.lift) && it.view.visibility != View.GONE) changed = true
@@ -371,7 +396,7 @@ private class NativeDock(
         val anchoredBottom = nativeBottom + plan.lift
         val navHeight = nav.layoutParams.height
         val floatingBottom = maxOf(plan.safeBottom, nativeBottom - navHeight)
-        val scrollers = if (nativeBottom >= navHeight && floatingBottom < anchoredBottom) viewport.scrollers() else null
+        val scrollers = if (nativeBottom >= navHeight && floatingBottom < anchoredBottom) viewport.scrollers(adaptive) else null
         // Move the fixed reserve into the verified scroll ends, keeping the native mini tails.
         // Never restore a full-width fixed band while floating: the page always
         // extends behind the dock. Unrecognized/loading pages simply have no extra

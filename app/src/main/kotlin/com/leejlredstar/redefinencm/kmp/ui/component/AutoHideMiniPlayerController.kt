@@ -1,5 +1,6 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-16: route both action rows to the host's playback controls.
+// Modified 2026-12-29: use a persistent, centered console in a dedicated playback pane.
 package com.leejlredstar.redefinencm.kmp.ui.component
 
 import android.view.accessibility.AccessibilityManager
@@ -19,8 +20,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -39,7 +40,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -64,7 +65,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -109,8 +109,11 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 internal fun AutoHideMiniPlayerController(
     player: PlatformPlayer,
     lyricArtworkPalette: ContentAccentPalette,
+    expandedState: MutableState<Boolean?>,
+    controlsScroll: ScrollState,
+    dedicatedPane: Boolean,
+    compact: Boolean,
     modifier: Modifier = Modifier,
-    initialExpanded: Boolean = true,
     showCollapsedWhenHidden: Boolean = true,
     collapsedHostFillsWidth: Boolean = false,
     autoHideDelayMillis: Long = 3_600L,
@@ -126,8 +129,9 @@ internal fun AutoHideMiniPlayerController(
     val timeline = player.timeline
     val hasPosition by remember(timeline) { derivedStateOf { timeline.value != null } }
     val occurrence by player.playbackOccurrence
-    val controlsScroll = rememberScrollState()
-    var visible by rememberSaveable { mutableStateOf(initialExpanded) }
+    // An auto-hidden island may expand when a pane becomes available. A manual dismissal
+    // is different: don't undo the user's choice on every fold or divider drag.
+    val visible = expandedState.value ?: dedicatedPane
     var revealRequest by remember { mutableIntStateOf(0) }
     var islandHasFocus by remember { mutableStateOf(false) }
     val islandHasKeyboardFocus = islandHasFocus && LocalInputModeManager.current.inputMode == InputMode.Keyboard
@@ -145,11 +149,13 @@ internal fun AutoHideMiniPlayerController(
     val accentPalette = lyricArtworkPalette
 
     fun reveal() {
-        visible = true
+        expandedState.value = true
         revealRequest += 1
     }
 
-    fun collapse() { visible = false }
+    fun collapse() {
+        expandedState.value = false
+    }
 
     LaunchedEffect(externalRevealRequest) {
         if (externalRevealRequest > 0) reveal()
@@ -163,23 +169,21 @@ internal fun AutoHideMiniPlayerController(
     }
     val pinned = rememberAccessibilityEnabled()
     LaunchedEffect(pinned) { if (pinned) reveal() }
-    val pauseAutoHide = pinned || islandHovered || islandHasKeyboardFocus || seekDragged || seekPressed || controlsScroll.isScrollInProgress
+    val pauseAutoHide = dedicatedPane || pinned || islandHovered || islandHasKeyboardFocus ||
+        seekDragged || seekPressed || controlsScroll.isScrollInProgress
     LaunchedEffect(visible, revealRequest, pauseAutoHide, delayMillis) {
         if (visible && !pauseAutoHide) {
             delay(delayMillis)
-            collapse()
+            expandedState.value = null
         }
     }
 
     // Keep the host transparent. An opaque fill in this box shows around the rounded panel
     // inside NativeAmllScreen while AnimatedContent scales between states.
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val adaptive = maxHeight < 420.dp || maxWidth < 360.dp
+    ControllerPane(modifier, media, dedicatedPane, compact) { adaptive ->
         AnimatedContent(
             targetState = visible,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
                 .padding(bottom = 8.dp)
                 .then(islandModifier)
                 .hoverable(islandHoverSource)
@@ -246,6 +250,41 @@ internal fun AutoHideMiniPlayerController(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ControllerPane(
+    modifier: Modifier,
+    media: MediaInfo?,
+    dedicated: Boolean,
+    compact: Boolean,
+    content: @Composable (Boolean) -> Unit,
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val cover = media?.artwork?.takeUnless { it.isRecycled }
+        val showCover = dedicated && cover != null && maxHeight >= 420.dp && maxWidth >= 216.dp
+        val adaptive = showCover || compact || LocalDensity.current.fontScale > 1.3f
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = if (dedicated) Arrangement.Center else Arrangement.Bottom,
+        ) {
+            if (showCover && cover != null) {
+                // Measure controls first. Even with maximum fonts, the image can consume only
+                // spare room, never the seek bar or the bottom action row.
+                BoxWithConstraints(Modifier.weight(1f, fill = false).padding(16.dp)) {
+                    val side = minOf(maxWidth, maxHeight, 320.dp)
+                    if (side >= 72.dp) Image(
+                        bitmap = remember(cover) { cover.asImageBitmap() },
+                        contentDescription = media?.let { strings.coverOf(it.title) },
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(side).clip(MaterialTheme.shapes.extraLarge),
+                    )
+                }
+            }
+            content(adaptive)
         }
     }
 }

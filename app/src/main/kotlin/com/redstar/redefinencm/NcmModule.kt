@@ -10,6 +10,8 @@ import android.os.Build
 import android.os.Process
 import android.util.Log
 import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
+import android.widget.TextView
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface.ModuleLoadedParam
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -302,7 +304,29 @@ class NcmModule : XposedModule() {
                 optional("Module UI") {
                     val resources = app.packageManager.getResourcesForApplication(moduleApplicationInfo)
                     check(resources.getResourcePackageName(R.string.module_description) == BuildConfig.APPLICATION_ID)
-                    val runtime = HostRuntime(app, resources, local, slimStore, settingsSync)
+                    val windows = AdaptivePages()
+                    val runtime = HostRuntime(app, resources, local, slimStore, settingsSync, windows)
+                    optional("Landscape editor") {
+                        val method = TextView::class.java.getDeclaredMethod("onCreateInputConnection", EditorInfo::class.java)
+                        hook(method).intercept { call ->
+                            val input = call.proceed()
+                            if (input != null) optional("Editor layout") {
+                                windows.policy.preferInlineInput(call.thisObject as TextView, call.getArg(0) as EditorInfo)
+                            }
+                            input
+                        }
+                    }
+                    optional("Page orientation") {
+                        val setter = Activity::class.java.getMethod("setRequestedOrientation", Int::class.javaPrimitiveType)
+                        hook(setter).intercept { call ->
+                            val page = call.thisObject as? Activity ?: return@intercept call.proceed()
+                            val value = call.getArg(0) as Int
+                            val next = optional("Window rotation") {
+                                if (page.packageName == owner) windows.orientation(page, value) else value
+                            } ?: value
+                            if (value == next) call.proceed() else call.proceed(arrayOf(next))
+                        }
+                    }
                     // Only when the host still exposes its navigation anchors; the native
                     // bar stays untouched on a build that renamed them.
                     optional("Floating dock") {

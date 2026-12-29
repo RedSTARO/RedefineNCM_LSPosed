@@ -3,11 +3,17 @@ package com.redstar.redefinencm
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import com.redstar.adaptive.WindowFrame
 import kotlin.math.roundToInt
 
 /** The 9.6.43 Mine proxy embeds React Native. Yoga owns the actual bounds and the nested
  * pagers/FlashList own the scroll range. Move existing hit targets, not the RN surface. */
-internal class MineHeader(private val proxy: ViewGroup, private val off: (Int) -> Boolean) : WidePage, ViewTreeObserver.OnScrollChangedListener {
+internal class MineHeader(
+    private val proxy: ViewGroup,
+    private val off: (Int) -> Boolean,
+    private val wide: () -> Boolean = { false },
+    private val window: () -> WindowFrame? = { null },
+) : WidePage, ViewTreeObserver.OnScrollChangedListener {
     private var parts: MineParts? = null
     private val choices = MineChoices(off)
     private var bannerHeight = 0
@@ -35,10 +41,12 @@ internal class MineHeader(private val proxy: ViewGroup, private val off: (Int) -
         }
         observing = true
         val adjustments = choices.update(header)
+        val compact = wide() || off(29)
+        val fold = header.profile.verticalFold(window())
         val plan = when {
             adjustments.hideProfile -> ProfilePlan(header.profile.height - header.bar.height - proxy.dp(12), emptyMap())
-            off(29) && header.guest -> guestPlan(header.profile, header.bar.height)
-            off(29) -> profilePlan(header.profile, header.bar.height)
+            compact && header.guest -> guestPlan(header.profile, header.bar.height, fold)
+            compact -> profilePlan(header.profile, header.bar.height, fold)
             else -> null
         } ?: ProfilePlan(0, emptyMap())
         collapse = header.body.bottom - header.scroll.height
@@ -171,7 +179,7 @@ internal fun ViewGroup.mineRootScroll(): ViewGroup? {
 
 internal data class ProfilePlan(val reduction: Int, val positions: Map<View, Pair<Int, Int>>)
 
-internal fun guestPlan(profile: ViewGroup, toolbar: Int): ProfilePlan? {
+internal fun guestPlan(profile: ViewGroup, toolbar: Int, fold: PageFold? = null): ProfilePlan? {
     val avatar = profile.group(0) ?: return null
     val login = profile.group(1) ?: return null
     val gap = profile.dp(16)
@@ -180,7 +188,10 @@ internal fun guestPlan(profile: ViewGroup, toolbar: Int): ProfilePlan? {
         avatar.width + login.width + 3 * gap > profile.width) return null
     val height = maxOf(avatar.height, login.height)
     val top = profile.height - gap - height
-    val x = (profile.width - avatar.width - login.width - gap) / 2
+    val start = if (fold != null && profile.width - fold.after > fold.before) fold.after else 0
+    val end = if (fold != null && start == 0) fold.before else profile.width
+    val x = (start + end - avatar.width - login.width - gap) / 2
+    if (x < start + gap) return null
     val reduction = top - toolbar - profile.dp(10)
     if (reduction <= 0) return null
     return ProfilePlan(reduction, mapOf(
@@ -191,7 +202,7 @@ internal fun guestPlan(profile: ViewGroup, toolbar: Int): ProfilePlan? {
 
 /** Keep each native text/badge group intact. Lay the avatar beside identity, and the social
  * counters on the trailing side if they fit, otherwise as a third line below the name. */
-internal fun profilePlan(profile: ViewGroup, toolbar: Int): ProfilePlan? {
+internal fun profilePlan(profile: ViewGroup, toolbar: Int, fold: PageFold? = null): ProfilePlan? {
     if (profile.childCount !in 4..16 || profile.layoutDirection != View.LAYOUT_DIRECTION_LTR) return null
     val avatar = profile.group(0) ?: return null
     if (avatar.width !in profile.dp(56)..profile.dp(104) || avatar.width != avatar.height ||
@@ -211,8 +222,9 @@ internal fun profilePlan(profile: ViewGroup, toolbar: Int): ProfilePlan? {
     val nameWidth = details.maxOf { it.right } - details.minOf { it.left }
     val statsWidth = counters.maxOf { it.right } - counters.minOf { it.left }
     val statsX = profile.width - margin - statsWidth
-    val inline = nameX + nameWidth + gap <= statsX
-    if (nameX + maxOf(nameWidth, statsWidth) > profile.width - margin) return null
+    val inline = nameX + nameWidth + gap <= statsX && (fold == null || statsX >= fold.after)
+    val availableEnd = minOf(profile.width - margin, fold?.before ?: profile.width)
+    if (nameX + (if (inline) nameWidth else maxOf(nameWidth, statsWidth)) > availableEnd) return null
     val top = details.minOf { it.top }
     val bottom = if (inline) details.maxOf { it.bottom } else counters.maxOf { it.bottom }
     val height = maxOf(avatar.height, bottom - top)

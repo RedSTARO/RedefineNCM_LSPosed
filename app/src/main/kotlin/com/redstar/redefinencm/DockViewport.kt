@@ -25,40 +25,41 @@ internal class DockViewport private constructor(private val pager: ViewGroup, pr
 
     fun attachedTo(header: ViewGroup) = pager.parent === header && rows.parent === pager
 
-    fun scrollers(): List<ViewGroup>? {
+    fun scrollers(adaptive: Boolean): List<ViewGroup>? {
         if (rows.parent !== pager) return null
         val result = ArrayList<ViewGroup>(rows.childCount)
         val pages = rows.attachedPages() ?: return null
+        // Pages may attach in different frames. A loading sibling must not remove
+        // the visible page's clearance, including during a ViewPager swipe.
         for (page in pages) {
             if (page.id == MINE_PROXY) {
                 val scroll = mineRoot?.get()?.takeIf { it.isUnder(page) } ?: page.mineRootScroll()
-                    ?.also { mineRoot = WeakReference(it) } ?: return null
-                val stack = scroll.group(0) ?: return null
-                val body = stack.group(stack.childCount - 1) ?: return null
-                result += mineDockLists(body) ?: return null
+                    ?.also { mineRoot = WeakReference(it) } ?: continue
+                val stack = scroll.group(0) ?: continue
+                val body = stack.group(stack.childCount - 1) ?: continue
+                result += mineDockLists(body) ?: continue
             } else {
                 val feed = feeds[page]?.get()?.takeIf { it.isUnder(page) } ?: page.discoveryFeed()
-                    ?.also { feeds[page] = WeakReference(it) } ?: return null
-                // Double-flow delegates its tail to a nested RN list, not this holder.
-                val check = doubleFlow?.takeIf { it.declaringClass.isInstance(feed) } ?: try {
-                    feed.javaClass.getMethod("getHasDoubleFlow").takeIf { it.returnType == Boolean::class.javaPrimitiveType }
-                        ?.also { doubleFlow = it } ?: return null
-                } catch (_: ReflectiveOperationException) { return null }
-                val nested = try { check.invoke(feed) } catch (_: ReflectiveOperationException) { return null }
-                val scroll = if (nested == true) {
-                    // Double-flow feeds scroll in a ReactScrollView owned by the
-                    // current card. The outer holder deliberately has no footer.
-                    val getter = targetScroll?.takeIf { it.declaringClass.isInstance(feed) } ?: try {
-                        feed.javaClass.getMethod("getTargetRV").also { targetScroll = it }
-                    } catch (_: ReflectiveOperationException) { return null }
-                    try { getter.invoke(feed) as? ViewGroup } catch (_: ReflectiveOperationException) { return null }
-                        ?: return null
-                } else if (nested == false) feed else return null
-                if (!scroll.isShown) return null
-                result += scroll
+                    ?.also { feeds[page] = WeakReference(it) }
+                if (feed != null) {
+                    feedTail(feed)?.takeIf { it.isShown }?.let(result::add)
+                } else if (adaptive) {
+                    result += page.browseScrollers(forDock = true)
+                }
             }
         }
-        return result
+        return result.takeIf { it.isNotEmpty() }
+    }
+
+    private fun feedTail(feed: ViewGroup): ViewGroup? = slimSignature {
+        val check = doubleFlow?.takeIf { it.declaringClass.isInstance(feed) } ?: feed.javaClass
+            .getMethod("getHasDoubleFlow").takeIf { it.returnType == Boolean::class.javaPrimitiveType }
+            ?.also { doubleFlow = it } ?: return@slimSignature null
+        if (check.invoke(feed) == false) return@slimSignature feed
+        // A double-flow feed delegates its tail to the current card's RN list.
+        val getter = targetScroll?.takeIf { it.declaringClass.isInstance(feed) } ?: feed.javaClass
+            .getMethod("getTargetRV").also { targetScroll = it }
+        getter.invoke(feed) as? ViewGroup
     }
 
     fun fit(scrollers: List<ViewGroup>, extra: Int): Boolean {
@@ -94,9 +95,9 @@ private fun mineDockLists(body: ViewGroup): List<ViewGroup>? {
     val rows = body.group(0)?.rnRows() ?: return null
     val result = ArrayList<ViewGroup>()
     for (category in rows.attachedPages() ?: return null) {
-        val tabs = category.findRnPager(7)?.rnRows() ?: return null
-        for (page in tabs.attachedPages() ?: return null) {
-            val scroll = page.terminalRnScroll() ?: return null
+        val tabs = category.findRnPager(7)?.rnRows() ?: continue
+        for (page in tabs.attachedPages() ?: continue) {
+            val scroll = page.terminalRnScroll() ?: continue
             result += scroll
         }
     }
@@ -145,9 +146,9 @@ private fun ViewGroup.attachedPages(): List<ViewGroup>? {
     for (i in 0 until childCount) {
         val child = getChildAt(i)
         if (child.visibility != View.VISIBLE || child.width == 0 || child.height == 0) continue
-        val frame = child as? FrameLayout ?: return null
-        if (frame.childCount != 1) return null
-        pages += frame.group(0) ?: return null
+        val frame = child as? FrameLayout ?: continue
+        if (frame.childCount != 1) continue
+        pages += frame.group(0) ?: continue
     }
     return pages.takeUnless { it.isEmpty() }
 }

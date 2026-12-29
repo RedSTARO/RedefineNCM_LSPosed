@@ -5,32 +5,51 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.MarginLayoutParams
 import android.view.ViewTreeObserver
+import com.redstar.adaptive.WindowFrame
 
 /** Pair only the adjacent quick-card carousel and three-song carousel. The host RecyclerView
  * still owns both holders, their scroll position, item count, recycling and touch dispatch. */
-internal class HomeRecommendations(private val feed: ViewGroup) : WidePage,
+internal class HomeRecommendations(private val feed: ViewGroup, private val window: () -> WindowFrame? = { null }) : WidePage,
     ViewTreeObserver.OnScrollChangedListener, View.OnAttachStateChangeListener {
     private var pair: RecommendationPair? = null
+    private val compact = mutableMapOf<ViewGroup, CompactCarousel>()
     private var listening = false
     private var firstVisible: View? = null
+    private var lastVisible: View? = null
+    val attached get() = feed.isAttachedToWindow
 
     override fun update() {
         if (!listening) {
             feed.viewTreeObserver.addOnScrollChangedListener(this)
             listening = true
         }
+        firstVisible = feed.getChildAt(0)
+        lastVisible = feed.getChildAt(feed.childCount - 1)
+        for (i in 0 until feed.childCount) {
+            val row = feed.group(i) ?: continue
+            val current = compact[row]
+            if (current != null) {
+                if (!current.update()) releaseCompact(row)
+                continue
+            }
+            val carousel = row.carousel() ?: continue
+            val strip = CompactCarousel.bind(feed, row, carousel) ?: continue
+            compact[row] = strip
+            row.addOnAttachStateChangeListener(this)
+        }
+        val fold = feed.verticalFold(window())
         val current = pair
         if (current != null) {
-            if (current.matches(feed)) {
+            if (current.matches(feed, fold)) {
                 current.fitCarousels()
                 return
             }
             release()
         }
-        firstVisible = feed.getChildAt(0)
         for (i in 0 until feed.childCount - 1) {
             val cards = feed.group(i) ?: continue
             val songs = feed.group(i + 1) ?: continue
+            if (cards in compact || songs in compact) continue
             val carousel = cards.carousel() ?: continue
             if (carousel.top != 0 || carousel.height !in feed.dp(120)..feed.dp(230)) continue
             val tile = carousel.group(0) ?: continue
@@ -41,7 +60,7 @@ internal class HomeRecommendations(private val feed: ViewGroup) : WidePage,
             val list = column.group(0)?.group(0) ?: continue
             if (list.javaClass.simpleName != "GXScrollView" || list.childCount != 3 ||
                 list.getChildAt(1).top <= list.getChildAt(0).top) continue
-            val layout = RecommendationPair.create(feed, cards, songs, carousel, tracks, column.width) ?: continue
+            val layout = RecommendationPair.create(feed, cards, songs, carousel, tracks, column.width, fold) ?: continue
             pair = layout
             cards.addOnAttachStateChangeListener(this)
             songs.addOnAttachStateChangeListener(this)
@@ -63,11 +82,19 @@ internal class HomeRecommendations(private val feed: ViewGroup) : WidePage,
     // Rows can re-enter the viewport during scroll without a window layout. On an
     // ordinary scroll, both holders are already known and there is no work to do.
     override fun onScrollChanged() {
-        if (listening && pair == null && firstVisible !== feed.getChildAt(0)) update()
+        if (listening && (firstVisible !== feed.getChildAt(0) || lastVisible !== feed.getChildAt(feed.childCount - 1))) update()
     }
 
     override fun onViewAttachedToWindow(v: View) = Unit
-    override fun onViewDetachedFromWindow(v: View) = release()
+    override fun onViewDetachedFromWindow(v: View) {
+        if (v is ViewGroup && v in compact) releaseCompact(v) else release()
+    }
+
+    private fun releaseCompact(row: ViewGroup) {
+        val strip = compact.remove(row) ?: return
+        row.removeOnAttachStateChangeListener(this)
+        strip.restore()
+    }
 
     private fun release() {
         val old = pair ?: return
@@ -86,22 +113,34 @@ internal class HomeRecommendations(private val feed: ViewGroup) : WidePage,
     override fun clear() {
         pause()
         release()
+        compact.keys.toList().forEach(::releaseCompact)
         firstVisible = null
+        lastVisible = null
     }
 }
 
+internal fun recommendationColumns(
+    width: Int, column: Int, minCards: Int, margin: Int, fold: PageFold?,
+): PageFold? {
+    // A full song column must be reachable without putting its first track under a hinge.
+    if (fold != null) return fold.takeIf { it.before >= minCards && width - it.after >= column }
+    val right = minOf(width - minCards, maxOf(width / 2, column + margin))
+    if (right < column) return null
+    return PageFold(width - right, width - right)
+}
+
 internal class RecommendationPair private constructor(
-    val cards: View, val songs: View, private val width: Int, private val split: Int,
+    val cards: View, val songs: View, private val width: Int, private val columns: PageFold, private val fold: PageFold?,
     private val carousel: View, private val tracks: View,
 ) {
     private val rise = cards.height
     private val songHeight = songs.height
-    private val cardBounds = Rect(0, 0, split, rise)
-    private val songBounds = Rect(0, 0, width - split, songHeight)
+    private val cardBounds = Rect(0, 0, columns.before, rise)
+    private val songBounds = Rect(0, 0, width - columns.after, songHeight)
 
     companion object {
         fun create(
-            feed: ViewGroup, cards: View, songs: View, carousel: View, tracks: View, columnWidth: Int,
+            feed: ViewGroup, cards: View, songs: View, carousel: View, tracks: View, columnWidth: Int, fold: PageFold? = null,
         ): RecommendationPair? {
             val a = cards.layoutParams as? MarginLayoutParams ?: return null
             val b = songs.layoutParams as? MarginLayoutParams ?: return null
@@ -112,13 +151,13 @@ internal class RecommendationPair private constructor(
                 cards.clipBounds != null || songs.clipBounds != null ||
                 columnWidth !in feed.dp(235)..feed.dp(400) || cards.height !in 1 until songs.height) return null
             // Reserve a complete song column. Larger windows can show more than one.
-            val right = minOf(width - feed.dp(190), maxOf(width / 2, columnWidth + feed.dp(10)))
-            if (right < columnWidth || width - right < feed.dp(190)) return null
-            return RecommendationPair(cards, songs, width, width - right, carousel, tracks)
+            val columns = recommendationColumns(width, columnWidth, feed.dp(190), feed.dp(10), fold) ?: return null
+            return RecommendationPair(cards, songs, width, columns, fold, carousel, tracks)
         }
     }
 
-    fun matches(feed: ViewGroup) = feed.width == width && cards.parent === feed && songs.parent === feed &&
+    fun matches(feed: ViewGroup, currentFold: PageFold? = null) = currentFold == fold && feed.width == width &&
+        cards.parent === feed && songs.parent === feed &&
         cards.height == rise && songs.height == songHeight &&
         carousel.parent != null && tracks.parent != null &&
         feed.indexOfChild(songs) == feed.indexOfChild(cards) + 1
@@ -126,8 +165,8 @@ internal class RecommendationPair private constructor(
     fun apply() {
         val a = cards.layoutParams as MarginLayoutParams
         val b = songs.layoutParams as MarginLayoutParams
-        a.rightMargin = width - split
-        b.leftMargin = split
+        a.rightMargin = width - columns.before
+        b.leftMargin = columns.after
         // The two cells occupy one row in the linear layout manager. Its decorated
         // extent ends at the taller cell's bottom, so later cards move up as well.
         b.topMargin = -rise
@@ -141,8 +180,8 @@ internal class RecommendationPair private constructor(
     // GaiaX computes its own item widths from the window, not the RecyclerView holder.
     // Give each inner horizontal list its real viewport so even the last item can scroll in.
     fun fitCarousels() {
-        carousel.viewport(split)
-        tracks.viewport(width - split)
+        carousel.viewport(columns.before)
+        tracks.viewport(width - columns.after)
     }
 
     private fun View.viewport(target: Int) {
@@ -157,18 +196,18 @@ internal class RecommendationPair private constructor(
         val b = songs.layoutParams as? MarginLayoutParams
         if (cards.clipBounds == cardBounds) cards.clipBounds = null
         if (songs.clipBounds == songBounds) songs.clipBounds = null
-        if (a?.rightMargin == width - split) {
+        if (a?.rightMargin == width - columns.before) {
             a.rightMargin = 0
             cards.requestLayout()
         }
-        if (b != null && b.leftMargin == split && b.topMargin == -rise) {
+        if (b != null && b.leftMargin == columns.after && b.topMargin == -rise) {
             b.leftMargin = 0
             b.topMargin = 0
             songs.requestLayout()
         }
         // A holder can detach in the middle of RecyclerView's layout. Its next measurement
         // will restore the full-width carousel; never re-enter a detached holder's layout.
-        if (carousel.isAttachedToWindow && carousel.width == split) carousel.viewport(width)
-        if (tracks.isAttachedToWindow && tracks.width == width - split) tracks.viewport(width)
+        if (carousel.isAttachedToWindow && carousel.width == columns.before) carousel.viewport(width)
+        if (tracks.isAttachedToWindow && tracks.width == width - columns.after) tracks.viewport(width)
     }
 }

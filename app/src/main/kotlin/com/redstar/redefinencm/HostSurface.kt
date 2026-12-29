@@ -1,7 +1,6 @@
 package com.redstar.redefinencm
 
 import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.os.Build
@@ -13,11 +12,19 @@ import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.leejlredstar.redefinencm.kmp.ui.adaptive.LocalSoftKeyboardVisible
+import com.leejlredstar.redefinencm.kmp.ui.adaptive.LocalWindowFold
+import com.leejlredstar.redefinencm.kmp.ui.adaptive.WindowFold
+import com.leejlredstar.redefinencm.kmp.ui.component.AndroidReflowWindow
+import com.leejlredstar.redefinencm.kmp.ui.component.LocalAndroidReflowWindow
 import com.leejlredstar.redefinencm.kmp.ui.theme.LocalSystemBarBackgrounds
 import com.leejlredstar.redefinencm.kmp.ui.theme.SystemBarBackgrounds
+import com.redstar.adaptive.windowHinges
 import com.redstar.redefinencm.lyrics.LyricsRepository
 import com.redstar.redefinencm.lyrics.LyricsState
 import com.redstar.redefinencm.playback.*
@@ -26,7 +33,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
-/** A foreground activity owns exactly one set of views, gestures, artwork and lyric jobs. */
+/** A visible activity owns exactly one set of views, gestures, artwork and lyric jobs. */
 internal class HostSurface(
     val activity: Activity,
     private val resources: Resources,
@@ -38,6 +45,7 @@ internal class HostSurface(
     private val verifySelection: suspend (Selection) -> Boolean = { false },
     presentation: HostPresentation? = null,
     private val slim: SlimStore? = null,
+    private val onNative: () -> Unit = {},
 ) : AutoCloseable {
     private val decor = activity.window.decorView as FrameLayout
     private var panel: PlayerSlot? = null
@@ -47,16 +55,18 @@ internal class HostSurface(
     private val transport by lazy(LazyThreadSafetyMode.NONE) { HostTransport(activity) }
     private var metadata by mutableStateOf<TrackSnapshot?>(null)
     private var originalCover: Bitmap? = null
-    private var focused by mutableStateOf(decor.hasWindowFocus())
+    private var resumed = true
+    private var reflow by mutableStateOf<AndroidReflowWindow?>(null)
+    private var keyboardVisible by mutableStateOf(false)
     private var buttonState by mutableStateOf<PageButtons?>(null)
     private var checking: Job? = null
     private var buttonRefresh: Job? = null
     private var modeObserver: AutoCloseable? = null
-    private var priorOrientation: Int? = null
     private var closed = false
     // The native player is hidden before its first draw; this tracks that hidden state so
     // every exit that never mounted the replacement can put it back.
-    private var nativeHidden = false
+    private var nativeHidden: View? = null
+    private val restorePending = Runnable { if (panel == null) restoreNativePlayer() }
     private var options by mutableStateOf(Options())
     private var active = false
     private var sessionSeen = false
@@ -68,27 +78,73 @@ internal class HostSurface(
     private var expanded by mutableStateOf(route.expanded)
     private var retry by mutableIntStateOf(0)
     private var seekRefresh by mutableIntStateOf(0)
-    private val afterFocus = Runnable { if (active && !closed && decor.hasWindowFocus()) tryPlayer() }
-    private val globalLayout = ViewTreeObserver.OnGlobalLayoutListener { tryPlayer() }
-    private val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-        this.focused = focused
-        if (focused) {
+    private val afterFocus = Runnable { if (active && !closed && decor.hasWindowFocus()) guarded { tryPlayer() } }
+    private val globalLayout = ViewTreeObserver.OnGlobalLayoutListener {
+        guarded {
+            refreshWindow()
             tryPlayer()
-            if (panel == null && route.playback) decor.postOnAnimation(afterFocus)
-        } else checking?.cancel()
+        }
+    }
+    private val focus = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+        guarded {
+            refreshWindow()
+            if (focused) {
+                tryPlayer()
+                if (panel == null && route.playback) decor.postOnAnimation(afterFocus)
+            } else checking?.cancel()
+        }
     }
     private val dp get() = decor.resources.displayMetrics.density
     val needsSession get() = active && options.player && !route.native && route.playback
-    val usesNative get() = route.native
+
+    private fun refreshWindow() {
+        keyboardVisible = decor.rootWindowInsets?.imeVisible() == true
+        val size = IntSize(decor.width, decor.height)
+        if (size.width <= 0 || size.height <= 0) return
+        val rotation = decor.display?.rotation ?: 0
+        val multi = activity.isInMultiWindowMode
+        val old = reflow
+        if (old == null || old.size != size || old.rotation != rotation || old.inMultiWindow != multi) {
+            reflow = AndroidReflowWindow(size, rotation, multi)
+        }
+    }
+
+    fun setResumed(value: Boolean) = guarded {
+        resumed = value
+        panel?.setResumed(value)
+        if (value) {
+            refreshWindow()
+            tryPlayer()
+        } else {
+            checking?.cancel()
+            buttonRefresh?.cancel()
+        }
+    }
 
     fun reloadOptions() = guarded {
         options = Options.load(activity)
         if (!options.lyrics) full(false)
+        val enabled = options.player && !route.native && !activity.isFinishing
+        if (enabled != route.playback) {
+            route.playback = enabled
+            if (enabled) {
+                discoveryComplete = false
+                hideNativePlayer()
+            } else {
+                route.panel = null
+                full(false)
+                metadata = null
+                sessionSeen = false
+                emptyController = null
+                display(null)
+            }
+        }
     }
 
     fun start(): Boolean {
         if (closed || active) return false
         active = true
+        refreshWindow()
         options = Options.load(activity)
         discoveryComplete = false
         route.playback = options.player && !route.native
@@ -102,46 +158,59 @@ internal class HostSurface(
     }
 
     private fun hideNativePlayer() {
+        if (activity.isInPictureInPictureMode || keyboardVisible) return
         val root = playerRoot(activity) ?: return
         root.visibility = View.INVISIBLE
-        nativeHidden = true
+        nativeHidden = root
+        // A transient split-window handoff can prevent the first focus or metadata delivery.
+        // Never leave a blank player indefinitely if we cannot identify the song controls.
+        decor.postDelayed(restorePending, 350L)
     }
 
     private fun restoreNativePlayer() {
-        if (!nativeHidden) return
-        nativeHidden = false
+        decor.removeCallbacks(restorePending)
+        val root = nativeHidden ?: return
+        nativeHidden = null
         // A leaving window must not reveal the native hierarchy again during its exit
         // animation; the replacement already covers it until the window is removed.
         if (activity.isFinishing || activity.isDestroyed) return
-        playerRoot(activity, hidden = true)?.let { root ->
-            if (root.visibility == View.INVISIBLE) root.visibility = View.VISIBLE
-        }
+        if (root.visibility == View.INVISIBLE) root.visibility = View.VISIBLE
     }
 
-    fun update(value: TrackSnapshot?) {
-        if (!needsSession) return
+    fun acceptCurrent(value: TrackSnapshot) {
+        if (value !== metadata && value.selection != emptyController) update(value)
+    }
+
+    fun update(value: TrackSnapshot?) = guarded {
+        if (!needsSession) return@guarded
         // STOPPED can still be an attached, uniquely owned controller. Keep its generation
         // separate from HostSong's local selection. It grants no transport or lyrics access.
         emptyController = value?.takeIf { it.sample.media == null &&
             (it.sample.clock.transport == Transport.STOPPED || it.sample.clock.transport == Transport.UNKNOWN)
         }?.selection
         if (value?.sample?.media != null) sessionSeen = true
-        else if (!sessionSeen) return tryPlayer()
+        else if (!sessionSeen) return@guarded tryPlayer()
         metadata = value
         refreshPresentation()
     }
 
     // Even a missing token or unchanged snapshot must advance the initial mount. Once a
     // controller has supplied real metadata, losing it restores the native player.
-    fun discovered() {
-        if (!needsSession) return
+    fun discovered() = guarded {
+        if (!needsSession) return@guarded
         discoveryComplete = true
         tryPlayer()
     }
 
     private fun tryPlayer() {
         if (!needsSession) return
-        if (unsafeToCover()) return
+        if (nativeHidden?.isAttachedToWindow == false) restoreNativePlayer()
+        if (panel?.ownsContent == false || activity.isInPictureInPictureMode) {
+            savePanel()
+            closePanel()
+        }
+        panel?.refreshBack()
+        if (!canPresent()) return
         if (sessionSeen) {
             refreshPresentation()
             if (panel != null) refreshButtons()
@@ -162,7 +231,7 @@ internal class HostSurface(
         val media = raw?.sample?.media
         if (media == null) return display(null)
         val source = native.read()?.takeIf { it.matches(media) }
-        if (source != null && panel?.activeSongPage == true && focused) {
+        if (source != null && panel?.activeSongPage == true && !unsafeToCover()) {
             native.bindIfMissing(raw.selection, source)
         }
         val supported = if (source?.playing != null) transport.supported(source.songId) else emptySet()
@@ -306,54 +375,82 @@ internal class HostSurface(
         }
     }
 
-    private fun unsafeToCover(): Boolean {
-        if (!decor.isAttachedToWindow || !decor.hasWindowFocus() || activity.isFinishing ||
-            activity.isDestroyed || activity.isInPictureInPictureMode || activity.currentFocus?.onCheckIsTextEditor() == true) return true
-        val insets = decor.rootWindowInsets ?: return true
-        @Suppress("DEPRECATION")
-        return if (Build.VERSION.SDK_INT >= 30) insets.isVisible(WindowInsets.Type.ime())
-        else insets.systemWindowInsetBottom - insets.stableInsetBottom > 80 * dp
+    @Suppress("DEPRECATION")
+    private fun WindowInsets.imeVisible(): Boolean = if (Build.VERSION.SDK_INT >= 30) isVisible(WindowInsets.Type.ime())
+        else systemWindowInsetBottom - stableInsetBottom > 80 * dp
+
+    private fun canPresent(): Boolean = decor.isAttachedToWindow && !activity.isFinishing && !activity.isDestroyed &&
+        !activity.isInPictureInPictureMode && (activity.isInMultiWindowMode || decor.hasWindowFocus()) &&
+        activity.currentFocus?.onCheckIsTextEditor() != true && decor.rootWindowInsets?.imeVisible() == false
+
+    // Keeping the visible player current must never grant control to a stale or unfocused window.
+    private fun unsafeToCover() = !resumed || !decor.hasWindowFocus() || !canPresent()
+
+    fun savePanel() {
+        val slot = panel ?: return
+        val songId = track?.sample?.media?.songId?.takeIf { it > 0 } ?: return
+        val state = runCatching { slot.saveState() }.getOrNull() ?: return
+        route.panel = SavedPanel(songId, state)
     }
 
     private fun openPanel() = guarded {
-        if (!needsSession || panel != null || unsafeToCover()) return@guarded
+        if (!needsSession || panel != null || !canPresent()) return@guarded
+        if (nativeHidden?.isAttachedToWindow == false) restoreNativePlayer()
+        val restored = route.panel?.takeIf { it.songId == track?.sample?.media?.songId }?.state
         val slot = PlayerSlot(activity, resources, onFailure, ::back)
-        if (!slot.open(onSongReady = { buttonState = readButtons() }) { Content(slot::bars) }) {
+        if (!slot.open(onSongReady = { buttonState = readButtons() }, restored = restored,
+                hiddenRoot = nativeHidden) { Content(slot) }) {
             // Keep the native player usable when the replacement cannot mount; later
             // focus and layout events retry the mount.
             restoreNativePlayer()
             return@guarded
         }
         panel = slot
-        nativeHidden = false
+        route.panel = null
+        decor.removeCallbacks(restorePending)
+        nativeHidden = null
+        slot.setResumed(resumed)
         modeObserver = buttons.observeMode { guarded { refreshButtons() } }
         Log.d(TAG, "Player mounted in place: session=$sessionSeen")
-        if (route.playback && priorOrientation == null && !activity.isInMultiWindowMode &&
-            activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_LOCKED) {
-            priorOrientation = activity.requestedOrientation
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
-        }
     }
 
     @Composable
-    private fun Content(setBars: (Boolean) -> Unit) {
+    private fun Content(slot: PlayerSlot) {
         val item = track
         val prefs = options
         val light = !isSystemInDarkTheme()
         if (item != null && item.sample.media != null) {
-            val time = position(item, focused)
+            val time = position(item)
             val words = lyricState(item, prefs)
+            val hinge = if (prefs.adaptive) {
+                remember(activity) { windowHinges(activity) }.collectAsState(initial = null).value
+            } else null
+            val fold = remember(hinge) {
+                hinge?.let { feature ->
+                    val rect = feature.bounds
+                    WindowFold(IntRect(rect.left, rect.top, rect.right, rect.bottom), feature.vertical, feature.occluding)
+                }
+            }
             val backgrounds = remember { SystemBarBackgrounds() }
             val lightBars = backgrounds.darkest?.not() ?: light
-            SideEffect { setBars(lightBars) }
-            CompositionLocalProvider(LocalSystemBarBackgrounds provides backgrounds) {
+            SideEffect { slot.bars(lightBars) }
+            CompositionLocalProvider(
+                LocalSystemBarBackgrounds provides backgrounds,
+                LocalWindowFold provides fold,
+                LocalSoftKeyboardVisible provides keyboardVisible,
+                LocalAndroidReflowWindow provides reflow,
+            ) {
                 val bound = buttonState
                 val fromLyrics = expanded
+                val current = { panel === slot && slot.activeSongPage && !unsafeToCover() }
                 PlayerScreen(item, cover, words, time, fromLyrics, prefs.motion, prefs.lyrics,
-                    onFullLyrics = ::full, onClose = ::back,
-                    onRetry = { retry++ }, onAction = ::requestTransport,
-                    onOriginal = ::original, buttons = bound,
-                    onPageAction = { action -> if (bound != null) requestButton(bound, action, fromLyrics) })
+                    onFullLyrics = { if (current()) full(it) }, onClose = { if (current()) back() },
+                    onRetry = { if (current()) retry++ },
+                    onAction = { key, action, target -> if (panel === slot) requestTransport(key, action, target) },
+                    onOriginal = { if (current()) original() }, buttons = bound,
+                    onPageAction = { action ->
+                        if (panel === slot && bound != null) requestButton(bound, action, fromLyrics)
+                    })
             }
         }
     }
@@ -398,7 +495,7 @@ internal class HostSurface(
     }
 
     @Composable
-    private fun position(item: TrackSnapshot, visible: Boolean): State<Long?> {
+    private fun position(item: TrackSnapshot): State<Long?> {
         val owner = LocalLifecycleOwner.current
         val song = item.sample.media
         // A candidate is just a subscription key. Both native sources check the playing ID
@@ -409,10 +506,11 @@ internal class HostSurface(
         val selection = item.selection
         return key(selection, id) {
             val timeline = remember { HostPosition(initial, song?.durationMs) }
-            LaunchedEffect(owner, visible) {
-                if (!visible) return@LaunchedEffect
+            // STARTED includes a visible but unfocused split-screen player. The slot is
+            // disposed on stop, so switching focus alone does not restart lyric subscriptions.
+            LaunchedEffect(owner) {
                 fun current() = track?.takeIf {
-                    needsSession && focused && it.selection == selection &&
+                    needsSession && it.selection == selection &&
                         (it.sample.media?.songId ?: it.sample.media?.candidateSongId) == id
                 }
                 fun publish(ms: Long, fromLyrics: Boolean, pausedSeek: Boolean = false,
@@ -516,10 +614,13 @@ internal class HostSurface(
         route.playback = false
         full(false)
         route.native = true
+        route.panel = null
         closePanel()
+        onNative()
     }
 
     private fun back() = guarded {
+        if (unsafeToCover() || panel?.activeSongPage != true) return@guarded
         if (expanded) {
             full(false)
         } else {
@@ -534,20 +635,13 @@ internal class HostSurface(
             return
         }
         panel = null
-        modeObserver?.close()
+        runCatching { modeObserver?.close() }
         modeObserver = null
         clearButtons()
         reading?.cancel()
         originalCover = null
         cover = null
-        try {
-            window.close()
-        } finally {
-            priorOrientation?.let { orientation ->
-                priorOrientation = null
-                if (activity.requestedOrientation == ActivityInfo.SCREEN_ORIENTATION_USER) activity.requestedOrientation = orientation
-            }
-        }
+        window.close()
     }
 
     private inline fun guarded(action: () -> Unit) {
@@ -559,6 +653,7 @@ internal class HostSurface(
         if (closed) return
         closed = true
         active = false
+        if (!activity.isFinishing) savePanel()
         scope.cancel()
         decor.removeCallbacks(afterFocus)
         decor.viewTreeObserver.takeIf { it.isAlive }?.apply {

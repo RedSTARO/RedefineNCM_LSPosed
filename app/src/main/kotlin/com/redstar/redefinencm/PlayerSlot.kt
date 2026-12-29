@@ -2,8 +2,10 @@ package com.redstar.redefinencm
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.Build
+import android.os.Bundle
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -84,6 +86,27 @@ internal class PlayerSlot(
     private var restoreBars: (() -> Unit)? = null
     private var lightBars: Boolean? = null
     private var closed = false
+    private var resumed = true
+
+    // Some configuration changes replace setContentView without recreating the Activity.
+    // Ignore temporary floating siblings, but never retain a detached or superseded slot.
+    val ownsContent: Boolean
+        get() {
+            val current = frame ?: return false
+            val parent = current.parent as? FrameLayout ?: return false
+            val root = native ?: return false
+            return current.isAttachedToWindow && parent.getChildAt(0) === current &&
+                root.parent === parent && parent.getChildAt(1) === root &&
+                root.visibility == View.INVISIBLE && !root.showsPodcast()
+        }
+
+    fun setResumed(resumed: Boolean) {
+        this.resumed = resumed
+        layer?.setResumed(resumed)
+        refreshBack()
+    }
+
+    fun saveState(): Bundle? = layer?.saveState()
 
     // Check ownership and scene only. Song actions never need the native button hierarchy.
     val activeSongPage: Boolean
@@ -97,18 +120,24 @@ internal class PlayerSlot(
                 root.visibility == View.INVISIBLE && root.isEnabled && root.alpha > 0f && !root.showsPodcast()
         }
 
-    fun open(onSongReady: () -> Unit = {}, content: @Composable () -> Unit): Boolean {
+    fun open(
+        onSongReady: () -> Unit = {},
+        restored: Bundle? = null,
+        hiddenRoot: View? = null,
+        content: @Composable () -> Unit,
+    ): Boolean {
         if (closed || activity.isFinishing || activity.isDestroyed) return false
         frame?.let { return it.isAttachedToWindow }
-        val root = playerRoot(activity, hidden = true) ?: return false
+        val root = playerRoot(activity, hidden = hiddenRoot != null) ?: return false
+        if (root.visibility == View.INVISIBLE && root !== hiddenRoot) return false
         val parent = root.parent as? FrameLayout ?: return false
         val params = root.layoutParams as? FrameLayout.LayoutParams ?: return false
         onSongReady()
 
-        val replacement = BackFrame(activity, ::back)
-        val composition = ModuleLayer(activity, resources) { error ->
+        val composition = ModuleLayer(activity, resources, restored) { error ->
             if (!closed) try { close() } finally { onFailure(error) }
         }
+        val replacement = BackFrame(activity, ::back, ::handlesBack, composition::configurationChanged)
         frame = replacement
         layer = composition
         var mounted = false
@@ -122,13 +151,8 @@ internal class PlayerSlot(
             root.visibility = View.INVISIBLE
             parent.addView(replacement, 0, FrameLayout.LayoutParams(params))
             if (closed || !composition.view.isAttachedToWindow || !composition.view.hasComposition) return false
-            replacement.requestFocus()
-            if (Build.VERSION.SDK_INT >= 33) {
-                val dispatcher = activity.onBackInvokedDispatcher
-                val callback = OnBackInvokedCallback { back() }
-                dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
-                unregister = { dispatcher.unregisterOnBackInvokedCallback(callback) }
-            }
+            if (parent.hasWindowFocus()) replacement.requestFocus()
+            refreshBack()
             mounted = true
             return true
         } finally {
@@ -136,8 +160,25 @@ internal class PlayerSlot(
         }
     }
 
+    private fun handlesBack() = resumed && !closed && activeSongPage && !activity.isFinishing && !activity.isDestroyed
+
+    // An in-window host overlay or a podcast page owns its own back navigation. Never keep a
+    // dormant callback at the top of the dispatcher stack while our controls are covered.
+    fun refreshBack() {
+        if (Build.VERSION.SDK_INT < 33 || closed) return
+        if (!handlesBack()) {
+            unregister?.invoke()
+            unregister = null
+        } else if (unregister == null) {
+            val dispatcher = activity.onBackInvokedDispatcher
+            val callback = OnBackInvokedCallback { back() }
+            dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            unregister = { dispatcher.unregisterOnBackInvokedCallback(callback) }
+        }
+    }
+
     private fun back() {
-        if (!closed && frame?.isShown == true && !activity.isFinishing && !activity.isDestroyed) onBack()
+        if (handlesBack()) onBack()
     }
 
     // Change only the icon bits. Keep the player's edge-to-edge policy, bar colours and insets.
@@ -178,17 +219,18 @@ internal class PlayerSlot(
         frame = null
         layer = null
         val leaving = activity.isFinishing || activity.isDestroyed
-        try {
-            unregister?.invoke()
-        } finally {
-            unregister = null
-        }
+        runCatching { unregister?.invoke() }
+        unregister = null
         if (leaving) {
             // The window is leaving. Restoring the native hierarchy now would flash the
             // original player during the exit animation; keep it hidden and release the
             // composition only when the window is actually removed.
             restoreBars = null
-            replacement?.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            if (replacement?.isAttachedToWindow != true) {
+                composition?.close()
+                return
+            }
+            replacement.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(view: View) = Unit
                 override fun onViewDetachedFromWindow(view: View) {
                     view.removeOnAttachStateChangeListener(this)
@@ -202,7 +244,9 @@ internal class PlayerSlot(
         } finally {
             try {
                 if (root?.visibility == View.INVISIBLE) root.visibility = View.VISIBLE
-                if (focus?.isShown == true && !activity.isFinishing && !activity.isDestroyed) focus.requestFocus()
+                if (focus?.isShown == true && focus.hasWindowFocus() && !activity.isFinishing && !activity.isDestroyed) {
+                    focus.requestFocus()
+                }
             } finally {
                 try { restoreBars?.invoke() } finally {
                     restoreBars = null
@@ -215,7 +259,12 @@ internal class PlayerSlot(
     // A listener on ComposeView misses keys when its AndroidComposeView child takes focus.
     // Confine the legacy fallback to this subtree; never intercept Activity/Window callbacks.
     @SuppressLint("ViewConstructor")
-    private class BackFrame(activity: Activity, private val back: () -> Unit) : FrameLayout(activity) {
+    private class BackFrame(
+        activity: Activity,
+        private val back: () -> Unit,
+        private val handlesBack: () -> Boolean,
+        private val configurationChanged: () -> Unit,
+    ) : FrameLayout(activity) {
         private var tracking = false
         private val origin = IntArray(2)
         private var delivered: WindowInsets? = null
@@ -255,6 +304,13 @@ internal class PlayerSlot(
             return insets
         }
 
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            super.onConfigurationChanged(newConfig)
+            configurationChanged()
+            delivered = null
+            requestApplyInsets()
+        }
+
         override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
             super.onLayout(changed, left, top, right, bottom)
             if (changed || delivered == null) deliverInsets()
@@ -267,7 +323,11 @@ internal class PlayerSlot(
         }
 
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.keyCode != KeyEvent.KEYCODE_BACK || !isShown) return super.dispatchKeyEvent(event)
+            if (event.keyCode != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+            if (!handlesBack()) {
+                tracking = false
+                return super.dispatchKeyEvent(event)
+            }
             when (event.action) {
                 KeyEvent.ACTION_DOWN -> {
                     if (event.repeatCount == 0) tracking = true

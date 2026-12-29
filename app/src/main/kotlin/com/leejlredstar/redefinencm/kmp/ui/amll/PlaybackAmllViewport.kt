@@ -1,6 +1,7 @@
 /*
  * Copyright (c) 2026 AMLL contributors and RedefineNCM KMP contributors.
  * From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15.
+ * Modified 2026-12-29: share the untimed scroll position across playback layouts.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.leejlredstar.redefinencm.kmp.ui.amll
@@ -8,6 +9,7 @@ package com.leejlredstar.redefinencm.kmp.ui.amll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -74,10 +76,12 @@ internal fun UntimedLyrics(
     lines: List<String>,
     palette: ContentAccentPalette,
     contentPadding: PaddingValues,
+    state: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
         modifier = modifier,
+        state = state,
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {

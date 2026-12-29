@@ -5,10 +5,12 @@
  * Modified 2026-12-15 for LSPosed: bind session controls and omit unsupported service and volume actions.
  * Modified 2026-12-16: expose native playback actions on the deck and lyric footer.
  * Modified 2026-12-26: expose the native player directly, without a settings menu.
+ * Modified 2026-12-29: center the deck and fit low, folded and large-font windows.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -25,7 +27,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -88,6 +89,7 @@ internal fun LandscapeNowPlayingLayout(
     player: PlatformPlayer,
     onBack: () -> Unit,
     onOpenLyrics: () -> Unit,
+    scroll: ScrollState,
     hasMedia: Boolean,
     palette: ContentAccentPalette,
     artwork: @Composable (Modifier) -> Unit,
@@ -96,27 +98,26 @@ internal fun LandscapeNowPlayingLayout(
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.inPlaybackPane(panes.deck.translate(safeOrigin))) {
+        BoxWithConstraints(Modifier.inPlaybackPane(panes.deck.translate(safeOrigin)), contentAlignment = Alignment.Center) {
             val height = maxHeight
             val compact = height < 430.dp
-            val shallow = height < 320.dp
             val scale = (height.value / 768f).coerceIn(0.78f, 1.15f)
-            // Reserve the top-left arrow's height, including above short-window thumbnails.
-            val top = (height * 0.10f).coerceIn(PlayerButtonSize, 92.dp)
+            // Leave room for the collapse button only if it is actually above this deck.
+            // The queue, comment and lyric footer live in a different pane, never under it.
+            val top = if (panes.deck.left < panes.collapse.right) PlayerButtonSize else 4.dp
             val bottom = (height * 0.025f).coerceIn(4.dp, 24.dp)
             val deckWidth = landscapeDeckWidth(maxWidth, height)
-            val footer = PlayerButtonSize
             BoxWithConstraints(
-                Modifier.padding(top = top, bottom = bottom + footer).width(deckWidth).fillMaxSize(),
+                Modifier.padding(top = top, bottom = bottom).width(deckWidth).fillMaxSize(),
+                contentAlignment = Alignment.Center,
             ) {
                 val availableHeight = constraints.maxHeight
-                val scroll = rememberScrollState()
                 val scrollModifier = Modifier.fillMaxWidth().verticalScroll(scroll)
-                if (shallow) {
-                    // This still leaves a useful square cover at split-screen heights; keeping
-                    // it above the controls would reduce it to a few pixels or hide it entirely.
+                val titleHeight = with(LocalDensity.current) { 44.sp.toDp() }
+                if (maxHeight < 184.dp + maxOf(PlayerButtonSize, titleHeight)) {
+                    val size = if (maxHeight < 172.dp) PlayerButtonSize else LandscapeThumbnailSize
                     Column(scrollModifier) {
-                        controls(scale, compact) { artwork(Modifier.size(LandscapeThumbnailSize)) }
+                        controls(scale, compact) { artwork(Modifier.size(size)) }
                     }
                 } else {
                     Layout(
@@ -324,6 +325,7 @@ private fun LandscapePlaybackProgress(state: NowPlayingUiState, onSeek: (Long) -
     val seek = rememberSeekDragState(state.media?.id)
     val duration = state.totalDuration
     val elapsed = seek.positionFor(state.safePosition, duration)
+    val clockClearance = with(LocalDensity.current) { (16.sp.toDp() - 20.dp).coerceAtLeast(0.dp) }
     Box(Modifier.fillMaxWidth()) {
         LandscapeSlider(
             value = seek.progressFor(state.progress),
@@ -331,7 +333,7 @@ private fun LandscapePlaybackProgress(state: NowPlayingUiState, onSeek: (Long) -
             enabled = state.canSeek && duration > 0L,
             onValueChange = seek::preview,
             onValueChangeFinished = { if (seek.isDragging) seek.commit(duration)?.let(onSeek) },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().padding(bottom = clockClearance),
             trackBias = -6.dp,
         )
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

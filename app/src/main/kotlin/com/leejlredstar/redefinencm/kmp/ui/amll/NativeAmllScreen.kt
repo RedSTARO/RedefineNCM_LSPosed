@@ -6,12 +6,14 @@
  *
  * Modified for RedefineNCM KMP on 2026-07-27.
  * From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15.
+ * Modified 2026-12-29: separate the lyric viewport and persistent controls on spacious windows.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,11 +28,11 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.waterfall
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -38,7 +40,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,13 +71,13 @@ import com.leejlredstar.redefinencm.kmp.ui.component.PlaybackViewport
 import com.leejlredstar.redefinencm.kmp.ui.component.ReflowEntry
 import com.leejlredstar.redefinencm.kmp.ui.component.hasExpandedPlaybackWidth
 import com.leejlredstar.redefinencm.kmp.ui.component.inPlaybackPane
-import com.leejlredstar.redefinencm.kmp.ui.component.isWidePlaybackViewport
 import com.leejlredstar.redefinencm.kmp.ui.component.placementIn
 import com.leejlredstar.redefinencm.kmp.ui.component.playbackPaneArrangement
 import com.leejlredstar.redefinencm.kmp.ui.component.playbackSafeContent
 import com.leejlredstar.redefinencm.kmp.ui.component.reflowPlacement
 import com.leejlredstar.redefinencm.kmp.ui.component.rememberPlaybackReflow
 import com.leejlredstar.redefinencm.kmp.ui.icon.AppIcons
+import com.leejlredstar.redefinencm.kmp.ui.screen.canSpreadPlayback
 import com.leejlredstar.redefinencm.kmp.ui.theme.DarkColors
 import com.leejlredstar.redefinencm.kmp.ui.theme.DeclareSystemBarBackground
 import com.leejlredstar.redefinencm.kmp.ui.theme.buildContentAccentPalette
@@ -90,15 +92,13 @@ private const val AndroidPortraitLyricFontSizeLimitDp = 36f
 internal fun NativeAmllScreen(
     onBack: () -> Unit,
     player: PlatformPlayer,
+    plainLyrics: LazyListState,
+    islandVisible: MutableState<Boolean?>,
+    islandScroll: ScrollState,
     isActive: Boolean = true,
 ) {
     val metadata by player.currentMedia
     val (lyricUiState, document, untimedLyricLines) = rememberPlaybackLyrics(player, metadata?.id)
-    val lyricCount = untimedLyricLines.size.takeIf { it > 0 } ?: document.groups.size
-    val pending = lyricUiState == LyricsState.Loading
-    var lastLyricCount by remember { mutableIntStateOf(0) }
-    SideEffect { if (!pending) lastLyricCount = lyricCount }
-
     var controllerRevealRequest by remember { mutableIntStateOf(0) }
     val reducedMotion = !player.motion || rememberReducedMotionEnabled()
 
@@ -106,7 +106,7 @@ internal fun NativeAmllScreen(
     val loadedArtwork = rememberAmllArtworkPalette(player.artwork)
     // If both inputs are arriving, keep only the old colors, never the old words or cover.
     val artwork = rememberDisplayedAmllPalette(
-        loadedArtwork.takeUnless { pending && player.artwork == null }, keepWhileLoading = true,
+        loadedArtwork.takeUnless { lyricUiState == LyricsState.Loading && player.artwork == null }, keepWhileLoading = true,
     )
     val accent by animateColorAsState(
         targetValue = artwork.accent ?: DarkColors.primaryContainer,
@@ -148,10 +148,9 @@ internal fun NativeAmllScreen(
                 } else {
                     0
                 }
-                // Use lyric groups, not translations/background vocals, to judge the amount of text.
+                // Keep the action pane in place while the next song is loading or needs a retry.
                 val (lyricPane, controlsPane) = nativeAmllPanes(
-                    full, density, fold, isWidePlaybackViewport(windowWidth, windowHeight),
-                    if (pending) lastLyricCount else lyricCount,
+                    full, density, fold, canSpreadPlayback(windowWidth, windowHeight),
                 )
                 val sharedPane = lyricPane == controlsPane
                 val lyricViewport = amllLyricViewport(lyricPane, statusBarOverlap, fold)
@@ -161,9 +160,7 @@ internal fun NativeAmllScreen(
                 val expandedWidth = hasExpandedPlaybackWidth(maxWidth)
                 val layout = nativeAmllReflowLayout(full, lyricPane, controlsPane, density)
                 val shortLyrics = layout.shortLyrics
-                // Keep the retry button reachable under large system fonts even on tall narrow panes.
-                val scrollPanel = shortLyrics || (!pending && !hasLyrics && (layout.compactIsland || density.fontScale > 1.3f))
-                val limitIslandHeight = sharedPane && scrollPanel
+                val islandLimit = if (sharedPane) sharedControllerHeight(controlHeight) else controlHeight
                 val hasSpace = controlsPane.width > 0 && controlsPane.height > 0
                 val reflow = rememberPlaybackReflow(
                     enabled = true,
@@ -180,23 +177,20 @@ internal fun NativeAmllScreen(
                         detectTapGestures(onTap = { controllerRevealRequest += 1 })
                     })
                     if (untimedLyrics) {
-                        // The list's media key preserves its saveable scroll but cannot reuse the
-                        // old song's offset for another song.
+                        // The route keeps the list offset; cancel in-flight gestures on selection changes.
                         key(metadata?.id, player.playbackOccurrence.value) {
                             UntimedLyrics(
                                 lines = untimedLyricLines,
                                 palette = palette,
+                                state = plainLyrics,
                                 contentPadding = PaddingValues(
                                     start = if (shortLyrics) 20.dp else 32.dp,
                                     end = if (shortLyrics) 20.dp else 32.dp,
                                     // Start below the close button, then allow scrolling behind it.
                                     top = with(density) { (lyricPane.top - lyricViewport.top).toDp() } +
                                         (if (shortLyrics) 52.dp else 120.dp),
-                                    bottom = when {
-                                        !sharedPane -> 12.dp
-                                        shortLyrics -> 76.dp
-                                        else -> 200.dp
-                                    },
+                                    bottom = if (sharedPane && islandVisible.value == true) islandLimit + 8.dp
+                                        else if (sharedPane) 76.dp else 12.dp,
                                 ),
                                 modifier = Modifier.fillMaxSize(),
                             )
@@ -226,21 +220,30 @@ internal fun NativeAmllScreen(
                     } else {
                         // Error/empty panels can be taller than a letterboxed or split viewport.
                         // Keep their action above the island and scroll to it instead of clipping it.
-                        val overlay = if (scrollPanel) {
-                            Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
-                                .heightIn(max = (lyricHeight - sharedControllerHeight(lyricHeight) - 48.dp)
-                                    .coerceAtLeast(0.dp))
-                                .verticalScroll(rememberScrollState())
-                        } else {
-                            Modifier.align(Alignment.Center)
+                        val reserve = when {
+                            !sharedPane -> 0.dp
+                            islandVisible.value == true -> islandLimit
+                            else -> minOf(76.dp, islandLimit)
                         }
-                        Box(overlay.widthIn(max = 560.dp).fillMaxWidth()) {
-                            LyricStateOverlay(
-                                state = lyricUiState,
-                                selection = player.selection,
-                                hasMedia = metadata != null,
-                                onRetry = player::retry,
-                            )
+                        // A tiny freeform window can afford the close action beside the
+                        // scroller rather than above it. Don't give Retry a zero-height box.
+                        val besideClose = lyricHeight - reserve < 96.dp && lyricWidth >= 216.dp
+                        Box(
+                            Modifier.fillMaxSize().padding(
+                                start = if (besideClose) 56.dp else 0.dp,
+                                top = if (besideClose) 0.dp else if (shortLyrics) 48.dp else 66.dp,
+                                bottom = reserve,
+                            ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                                LyricStateOverlay(
+                                    state = lyricUiState,
+                                    selection = player.selection,
+                                    hasMedia = metadata != null,
+                                    onRetry = player::retry,
+                                )
+                            }
                         }
                     }
                 }
@@ -254,16 +257,12 @@ internal fun NativeAmllScreen(
                     )
                 }
                 Box(Modifier.inPlaybackPane(controlsPane)) {
-                    val controlModifier = if (limitIslandHeight) {
-                        // On a narrow split, keep space for the lyrics/close action even when the
-                        // expanded island needs to scroll all of its controls into view.
-                        Modifier.align(Alignment.BottomCenter)
-                            .heightIn(max = sharedControllerHeight(controlHeight))
-                    } else {
-                        Modifier
-                    }
                     AutoHideMiniPlayerController(
-                        modifier = controlModifier.fillMaxSize(),
+                        modifier = Modifier.align(Alignment.BottomCenter).heightIn(max = islandLimit).fillMaxSize(),
+                        dedicatedPane = !sharedPane,
+                        compact = layout.compactIsland,
+                        expandedState = islandVisible,
+                        controlsScroll = islandScroll,
                         islandModifier = Modifier.reflowPlacement(reflow, ReflowEntry.TowardTopFromBottom),
                         autoHideDelayMillis = AmllControllerAutoHideMillis,
                         reducedMotion = reducedMotion,
@@ -350,30 +349,32 @@ internal fun nativeAmllPanes(
     density: Density,
     fold: PlaybackFold?,
     wideWindow: Boolean,
-    lyricCount: Int,
 ): Pair<IntRect, IntRect> = with(density) {
     val placement = fold?.placementIn(full)
-    // A pane should have room for a verse. A status panel or isolated line doesn't warrant one.
-    val usefulLyrics = lyricCount >= 4
     if (placement != null) {
         val folded = placement.split
-        if (usefulLyrics && folded != null &&
-            folded.first.width.toDp() >= 320.dp && folded.first.height.toDp() >= 420.dp &&
-            folded.second.width.toDp() >= 340.dp && folded.second.height.toDp() >= 420.dp
+        if (folded != null &&
+            folded.first.width.toDp() >= 224.dp && folded.first.height.toDp() >= 144.dp &&
+            folded.second.width.toDp() >= 216.dp && folded.second.height.toDp() >= 144.dp
         ) {
             return folded.first to folded.second
         }
         return placement.single to placement.single
     }
-    if (usefulLyrics && wideWindow && full.width.toDp() >= 720.dp && full.height.toDp() in 224.dp..<420.dp) {
-        val split = (full.width * 0.53f).toInt()
+    // Below 160dp a stacked close button, Retry and controller cannot coexist. Prefer two
+    // independently scrollable columns in that case, even in a narrow desktop or split window.
+    val shallow = full.height.toDp() < 160.dp
+    if ((wideWindow && full.width.toDp() >= 460.dp) || (shallow && full.width.toDp() >= 304.dp)) {
+        val split = maxOf((full.width * 0.53f).toInt(), full.width - 660.dp.roundToPx())
         IntRect(0, 0, split, full.height) to IntRect(split, 0, full.width, full.height)
     } else {
         full to full
     }
 }
 
-private fun sharedControllerHeight(height: Dp): Dp = minOf(height, maxOf(96.dp, height * 0.58f))
+/** Leave at least a close row and an actionable viewport; the console scrolls independently. */
+internal fun sharedControllerHeight(height: Dp): Dp =
+    minOf(height, maxOf(56.dp, height - 96.dp), (height * 0.58f).coerceIn(96.dp, 300.dp))
 
 internal fun calculateNativeAmllVisualParameters(
     viewportWidth: Dp,
@@ -406,9 +407,7 @@ private fun AmllTopActions(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
-            .statusBarsPadding()
-            .padding(top = if (compact) 0.dp else 18.dp),
+        modifier = modifier.padding(top = if (compact) 0.dp else 18.dp),
     ) {
         // Down, not back: the lyrics are the player opened up, and this puts them away with the
         // same gesture and the same glyph as the Now Playing page it returns to. Nothing behind

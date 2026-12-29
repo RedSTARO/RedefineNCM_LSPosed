@@ -2,7 +2,7 @@
  * Copyright (c) 2026 RedefineNCM KMP contributors.
  * SPDX-License-Identifier: AGPL-3.0-only
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/LandscapeNowPlayingLayout.kt
- * Modified 2026-12-15 for LSPosed: source notice only; layout calculations unchanged.
+ * Modified 2026-12-29 for LSPosed: fit square, book and tabletop playback windows.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -12,18 +12,19 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import com.leejlredstar.redefinencm.kmp.ui.component.ExpressiveLayout
 import com.leejlredstar.redefinencm.kmp.ui.component.PlaybackFold
-import com.leejlredstar.redefinencm.kmp.ui.component.isWidePlaybackViewport
+import com.leejlredstar.redefinencm.kmp.ui.component.hasExpandedPlaybackWidth
 import com.leejlredstar.redefinencm.kmp.ui.component.placementIn
 import kotlin.math.roundToInt
 
-internal fun supportsLandscapeNowPlaying(width: Dp, height: Dp): Boolean =
-    width >= 560.dp && height >= 250.dp && isWidePlaybackViewport(width, height)
+/** Classify the window before subtracting gesture/IME insets; measure each pane after them. */
+internal fun canSpreadPlayback(width: Dp, height: Dp): Boolean =
+    hasExpandedPlaybackWidth(width) || (width >= 520.dp && width > height)
 
 internal data class LandscapePlayerPanes(val deck: IntRect, val lyrics: IntRect, val collapse: IntRect)
 
 /**
- * The image starts at 5% of the display width, the lyrics at 48%. Keep that split on a flat
- * screen; with a physical divider, both sides have to fit on their own.
+ * The deck requires five independent 48dp controls. A book keeps the hinge between columns;
+ * on a tabletop keep text upright at the top and put the transport below, within reach.
  */
 internal fun landscapePlayerPanes(
     full: IntRect,
@@ -31,31 +32,49 @@ internal fun landscapePlayerPanes(
     fold: PlaybackFold?,
     wideWindow: Boolean,
 ): LandscapePlayerPanes? = with(density) {
-    if (!wideWindow || !supportsLandscapeNowPlaying(full.width.toDp(), full.height.toDp())) return null
+    val minDeck = ExpressiveLayout.MinimumTouchTarget.roundToPx() * 5
+    val minLyrics = 184.dp.roundToPx()
+    val minHeight = 192.dp.roundToPx()
+    val gutter = 12.dp.roundToPx()
+    if (full.height < minHeight) return null
     val placement = fold?.placementIn(full)
     if (placement != null) {
-        val split = placement.split ?: return null
-        val (left, right) = split
-        if (left.right > right.left || left.width.toDp() < 276.dp || right.width.toDp() < 252.dp) return null
-        val gutter = 16.dp.roundToPx()
-        LandscapePlayerPanes(
-            deck = left.copy(left = left.left + gutter),
-            lyrics = right.copy(left = right.left + gutter, right = right.right - gutter),
-            collapse = collapseButtonBounds(left),
-        )
+        val (first, second) = placement.split ?: return null
+        if (first.right <= second.left) {
+            if (first.width < minDeck + 2 * gutter || second.width < minLyrics + 2 * gutter) return null
+            LandscapePlayerPanes(
+                deck = first.copy(left = first.left + gutter, right = first.right - gutter),
+                lyrics = second.copy(left = second.left + gutter, right = second.right - gutter),
+                collapse = collapseButtonBounds(first),
+            )
+        } else {
+            if (first.height < minHeight || second.height < minHeight || second.width < minDeck + 2 * gutter) return null
+            val collapse = collapseButtonBounds(second)
+            // On wider tables reserve a side rail instead of charging the deck another 48dp of height.
+            val start = if (second.right - collapse.right >= minDeck + 2 * gutter) collapse.right else second.left
+            val side = maxOf(gutter, (first.width - 760.dp.roundToPx()) / 2)
+            LandscapePlayerPanes(
+                deck = second.copy(left = start + gutter, right = second.right - gutter),
+                lyrics = first.copy(left = first.left + side, right = first.right - side),
+                collapse = collapse,
+            )
+        }
     } else {
+        if (!wideWindow || full.width.toDp() < 460.dp) return null
         // Limit the canvas on very wide desktops; the two columns should not drift apart as
         // the window becomes wider without gaining any height.
         val canvasWidth = minOf(full.width, maxOf((full.height * 2.4f).roundToInt(), 760.dp.roundToPx()), 1520.dp.roundToPx())
         val start = full.left + (full.width - canvasWidth) / 2
         // Keep five 48dp targets in the left column, even when height limits the cover.
-        val minDeckWidth = ExpressiveLayout.MinimumTouchTarget * 5
-        val deckStart = start + (canvasWidth * 0.048f).roundToInt().coerceAtLeast(12.dp.roundToPx())
-        val lyricStart = maxOf(start + (canvasWidth * 0.483f).roundToInt(), deckStart + (minDeckWidth + 20.dp).roundToPx())
-        val lyricEnd = start + (canvasWidth * 0.956f).roundToInt()
-        if (lyricEnd - lyricStart < 220.dp.roundToPx()) return null
+        val compact = canvasWidth.toDp() < 540.dp
+        val side = if (compact) 8.dp.roundToPx() else (canvasWidth * 0.048f).roundToInt()
+        val deckStart = start + side
+        val gap = (if (compact) 12.dp else 16.dp).roundToPx()
+        val lyricStart = maxOf(start + (canvasWidth * 0.483f).roundToInt(), deckStart + minDeck + gap)
+        val lyricEnd = start + canvasWidth - side
+        if (lyricEnd - lyricStart < minLyrics) return null
         LandscapePlayerPanes(
-            deck = IntRect(deckStart, full.top, lyricStart - 20.dp.roundToPx(), full.bottom),
+            deck = IntRect(deckStart, full.top, lyricStart - gap, full.bottom),
             lyrics = IntRect(lyricStart, full.top, lyricEnd, full.bottom),
             collapse = collapseButtonBounds(full),
         )
@@ -69,7 +88,7 @@ private fun Density.collapseButtonBounds(pane: IntRect): IntRect {
 }
 
 internal fun landscapeDeckWidth(available: Dp, height: Dp): Dp =
-    (height * 0.47f).coerceIn(ExpressiveLayout.MinimumTouchTarget * 5, 500.dp).coerceAtMost(available)
+    maxOf(height * 0.47f, available * 0.9f).coerceIn(244.dp, 500.dp).coerceAtMost(available)
 
 internal fun landscapeCoverSize(width: Int, height: Int, deckHeight: Int, gap: Int): Int =
     minOf(width, height - deckHeight - gap).coerceAtLeast(0)

@@ -1,4 +1,5 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// Modified 2026-12-29: retain the untimed lyric position across playback layouts.
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.foundation.layout.Box
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -29,6 +31,7 @@ internal fun LandscapeNowPlayingLyrics(
     reducedMotion: Boolean,
     palette: ContentAccentPalette,
     topOverlap: Dp,
+    plainLyrics: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val (state, document, untimedLines) = rememberPlaybackLyrics(player, mediaId)
@@ -38,6 +41,7 @@ internal fun LandscapeNowPlayingLyrics(
                 UntimedLyrics(
                     lines = untimedLines,
                     palette = palette,
+                    state = plainLyrics,
                     // Start below the system icons, but let the lines scroll behind them.
                     contentPadding = PaddingValues(
                         start = 20.dp, top = 12.dp + topOverlap, end = 20.dp, bottom = 12.dp,

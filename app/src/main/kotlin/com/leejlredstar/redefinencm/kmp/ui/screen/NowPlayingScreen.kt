@@ -4,6 +4,7 @@
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt
  * Modified 2026-12-15 for LSPosed: use host media, artwork and callbacks instead of KMP services.
  * Modified 2026-12-26: keep the native player action in the header without module settings.
+ * Modified 2026-12-29: reflow the deck around real folds and keep its scroll state on resize.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -15,7 +16,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,7 +121,6 @@ import com.leejlredstar.redefinencm.kmp.ui.component.PlaybackPaneArrangement
 import com.leejlredstar.redefinencm.kmp.ui.component.PlaybackReflowTarget
 import com.leejlredstar.redefinencm.kmp.ui.component.hasExpandedPlaybackWidth
 import com.leejlredstar.redefinencm.kmp.ui.component.inPlaybackPane
-import com.leejlredstar.redefinencm.kmp.ui.component.isWidePlaybackViewport
 import com.leejlredstar.redefinencm.kmp.ui.component.playbackPaneArrangement
 import com.leejlredstar.redefinencm.kmp.ui.component.playbackSafeContent
 import com.leejlredstar.redefinencm.kmp.ui.component.rememberPlaybackReflow
@@ -145,6 +145,8 @@ internal fun NowPlayingScreen(
     onBack: () -> Unit,
     onOpenLyrics: () -> Unit,
     player: PlatformPlayer,
+    controlsScroll: ScrollState,
+    plainLyrics: LazyListState,
 ) {
     val nowPlaying = rememberNowPlayingUiState(player)
     val media = nowPlaying.media
@@ -161,10 +163,9 @@ internal fun NowPlayingScreen(
     )
     val palette = artworkAccent.palette
     val extractAccent = artworkAccent.extract
-    val controlsScroll = rememberScrollState()
 
     BoxWithConstraints(Modifier.fillMaxSize().semantics { contentDescription = strings.nowPlaying }) {
-        val wideWindow = isWidePlaybackViewport(maxWidth, maxHeight)
+        val wideWindow = canSpreadPlayback(maxWidth, maxHeight)
         val density = LocalDensity.current
         val direction = LocalLayoutDirection.current
         val safeInsets = WindowInsets.playbackSafeContent
@@ -182,7 +183,7 @@ internal fun NowPlayingScreen(
         val fold = LocalWindowFold.current?.let { PlaybackFold(it, safeOrigin) }
         val landscape = if (lyricsEnabled) landscapePlayerPanes(full, density, fold, wideWindow) else null
         val (artPane, controlPane) = nowPlayingPanes(full, density, fold, wideWindow)
-        val layout = nowPlayingReflowLayout(full, artPane, controlPane, density)
+        val layout = nowPlayingReflowLayout(full, landscape?.lyrics ?: artPane, landscape?.deck ?: controlPane, density)
         val reflow = rememberPlaybackReflow(
             enabled = true,
             target = if (controlPane.isEmpty) null else PlaybackReflowTarget(
@@ -205,7 +206,9 @@ internal fun NowPlayingScreen(
                 modifier = Modifier.matchParentSize(),
             )
             val statusBarOverlap = amllStatusBarOverlap(top, density)
-            val navigationBarOverlap = amllNavigationBarOverlap(bottomInset, density)
+            val navigationBarOverlap = if (landscape.lyrics.bottom == full.bottom) {
+                amllNavigationBarOverlap(bottomInset, density)
+            } else 0
             val lyricViewport = amllLyricViewport(
                 landscape.lyrics,
                 statusBarOverlap,
@@ -219,6 +222,7 @@ internal fun NowPlayingScreen(
                 player = player,
                 onBack = onBack,
                 onOpenLyrics = onOpenLyrics,
+                scroll = controlsScroll,
                 hasMedia = nowPlaying.hasMedia,
                 palette = darkPalette,
                 artwork = { modifier ->
@@ -256,6 +260,7 @@ internal fun NowPlayingScreen(
                         reducedMotion = reducedMotion,
                         palette = darkPalette,
                         topOverlap = topOverlap,
+                        plainLyrics = plainLyrics,
                         modifier = modifier,
                     )
                 },
@@ -483,19 +488,15 @@ internal fun nowPlayingPanes(
     val placement = fold?.placementIn(full)
     if (placement != null) {
         val folded = placement.split
-        // Give the artwork its own pane only when the control pane can show a complete player.
-        if (folded != null && folded.first.width.toDp() >= 192.dp && folded.first.height.toDp() >= 192.dp &&
-            folded.second.width.toDp() >= 320.dp && folded.second.height.toDp() >= 420.dp
+        // A shallow lower half scrolls instead of splitting transport controls across the fold.
+        if (folded != null && folded.first.width.toDp() >= 160.dp && folded.first.height.toDp() >= 160.dp &&
+            folded.second.width.toDp() >= 224.dp && folded.second.height.toDp() >= 160.dp
         ) {
             return folded.first to folded.second
         }
         return null to placement.single
     }
-    val short = full.height.toDp() < 420.dp
-    // The overall aspect ratio already rules out near-square and portrait windows. Budget
-    // the two panes from usable width instead of requiring another expanded-width breakpoint
-    // after the landscape gesture insets have been taken out.
-    if (wideWindow && full.height.toDp() >= 192.dp && full.width.toDp() >= (if (short) 560.dp else 720.dp)) {
+    if (wideWindow && full.height.toDp() >= 160.dp && full.width.toDp() >= 440.dp) {
         val split = (full.width * 0.42f).toInt()
         IntRect(0, 0, split, full.height) to IntRect(split, 0, full.width, full.height)
     } else {
@@ -825,7 +826,7 @@ private fun NowPlayingProgress(
             interactionSource = interactionSource,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
+                .height(ExpressiveLayout.MinimumTouchTarget)
                 .semantics { contentDescription = strings.playbackPosition },
             thumb = {
                 SliderDefaults.Thumb(
@@ -845,16 +846,21 @@ private fun NowPlayingProgress(
             },
         )
         Box(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val clockStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
                 Text(
                     text = formatPlaybackClock(displayPosition),
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = clockStyle,
                     color = palette.onPageMiddle,
                 )
-                Spacer(Modifier.weight(1f))
                 Text(
                     text = formatPlaybackClock(totalDuration),
+                    modifier = Modifier.weight(1f, fill = false),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     style = clockStyle,
                     color = palette.secondaryOnPageMiddle,
                 )
