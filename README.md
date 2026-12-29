@@ -83,7 +83,7 @@
 
 - [:app](app/src/main/kotlin/com/redstar/redefinencm/NcmModule.kt) 检查宿主主进程、网易云类与方法签名，按实际布局识别播放页，未知页面不挂载。[设置入口](app/src/main/AndroidManifest.xml)与播放页分离：RedSTAR 通过同签接口读写模块配置，官方网易云音乐通过单独授权的私有接口同步。两者不共用授权。
 - [:playback](playback/src/main/kotlin/com/redstar/redefinencm/playback/PlaybackConnection.kt) 只连接归属明确、去重后唯一的宿主 `MediaController`。集成界面仅观察会话、选曲和元数据，不通过它发指令、取图或推算时间。[播放适配](app/src/main/kotlin/com/redstar/redefinencm/HostTransport.kt) 复核当前选曲、业务能力、原生进度条与跳转范围，失败不补发。
-- [封面与进度](app/src/main/kotlin/com/redstar/redefinencm/HostPresentation.kt) 核对宿主播放服务、歌曲和唱片封面键，只复制已加载的 Fresco 实图。进度条和 AMLL 共用按歌曲订阅的网易云原生歌词时钟；回调不可用时补读原生播放进度，读不到新位置则降频。暂停时的补读有次数上限，失焦或离开播放界面即释放订阅。封面未就绪使用占位图，时间不可用时不模拟推进。
+- [封面与进度](app/src/main/kotlin/com/redstar/redefinencm/HostPresentation.kt) 核对宿主播放服务、歌曲和唱片封面键，只复制已加载的 Fresco 实图。进度条和 AMLL 共用按歌曲订阅的网易云原生歌词时钟；回调不可用时补读原生播放进度，读不到新位置则降频。暂停时的补读有次数上限；窗口失焦但仍可见时保留进度更新，停止显示后释放订阅。封面未就绪使用占位图，时间不可用时不模拟推进。
 - **会话未就绪**：从原生播放条进入后，若能严格识别歌曲页，先显示该页的曲名、艺人和时间。没有会话时只读；已连接但还没有媒体信息时，不发播放命令、不联网查词。队列和模式按宿主页面状态独立判断；喜欢、评论还要求网易云页面和状态库确认同一首歌，不按标题猜 ID。可选择原播放器；会话就绪后直接更新原页面。曾提供媒体信息的会话丢失时恢复原生界面。
 - [歌词仓库](app/src/main/kotlin/com/redstar/redefinencm/lyrics/LyricsRepository.kt) 优先解析内嵌歌词，再尝试复用原播放器已绑定的时间轴。没有内嵌和已绑定的歌词时，通过[宿主只读接口](app/src/main/kotlin/com/redstar/redefinencm/HostLyrics.kt)在后台读取已有的歌词缓存，读取前后均核对当前曲目，不启动原生歌词加载器。只有可信歌曲 ID 才可联网。默认开启网易公开歌词接口和译文，关闭社区 TTML 与罗马音。社区源优先查 GitHub 上的 [AMLL TTML 库](https://github.com/amll-dev/amll-ttml-db)；也开启网易云源时，社区请求未命中、失败或等待超过 1.5 秒即按设置回退，不同时向两边发送。两个联网开关均关闭时，仅使用可用的本地歌词。
 - 联网请求不携带宿主 Cookie、凭证或歌名，不跟随重定向，不写磁盘歌词缓存。限制单次响应大小，合并并发请求，内存缓存最近 6 份成功结果；社区 404 短暂缓存 60 秒，其余失败可立即重试。不会按歌词字段中的文件路径读取文件。模块自身不声明 Android 权限；运行时使用宿主已有的网络能力。
