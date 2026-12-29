@@ -35,7 +35,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -47,15 +46,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledIconToggleButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -111,7 +105,6 @@ import kotlin.math.abs
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun AutoHideMiniPlayerController(
     player: PlatformPlayer,
@@ -178,7 +171,7 @@ internal fun AutoHideMiniPlayerController(
         }
     }
 
-    // Keep the host transparent. An opaque fill in this box shows around the rounded cards
+    // Keep the host transparent. An opaque fill in this box shows around the rounded panel
     // inside NativeAmllScreen while AnimatedContent scales between states.
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val adaptive = maxHeight < 420.dp || maxWidth < 360.dp
@@ -313,7 +306,6 @@ private fun fullLyricControllerTransform(
         )
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FullLyricControlConsole(
     player: PlatformPlayer,
@@ -332,173 +324,71 @@ private fun FullLyricControlConsole(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Surface(
+        modifier = modifier.padding(horizontal = if (compact) 8.dp else 16.dp)
+            .widthIn(max = 620.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(if (compact) 22.dp else 28.dp),
+        color = accentPalette.container.copy(alpha = if (forceOpaqueSurfaces) 1f else 0.92f),
+        contentColor = accentPalette.onContainer,
     ) {
-        ExpandedPlaybackCard(
-            nowPlaying = nowPlaying,
-            occurrence = occurrence,
-            hasPosition = hasPosition,
-            accentPalette = accentPalette,
-            forceOpaqueSurface = forceOpaqueSurfaces,
-            compact = compact,
-            seekInteractionSource = seekInteractionSource,
-            onReveal = onReveal,
-            onCollapse = onCollapse,
-            onSeek = onSeek,
-            onPrevious = onPrevious,
-            onPlayPause = onPlayPause,
-            onNext = onNext,
-        )
-        val isFavorite = player.isFavorite
-        // Both island layouts restart the idle timer, but only the host changes the state.
-        val onFavorite: (Boolean) -> Unit = { onReveal(); player.favorite() }
-        val onQueue = { onReveal(); player.openQueue() }
-        val onComments = { onReveal(); player.openComments() }
-        val actionContainer = accentPalette.quietContainer.copy(
-            alpha = if (forceOpaqueSurfaces) 1f else 0.94f,
-        )
-        // Disabled controls must dim from the dark island's foreground, not the app theme.
-        val disabledActionInk = accentPalette.onQuietContainer.copy(alpha = 0.38f)
-        val toggleContainer = if (compact) Color.Transparent else actionContainer
-        val toggleColors = IconButtonDefaults.filledIconToggleButtonColors(
-            containerColor = toggleContainer,
-            contentColor = accentPalette.onQuietContainer,
-            disabledContainerColor = toggleContainer,
-            disabledContentColor = disabledActionInk,
-            checkedContainerColor = accentPalette.container,
-            checkedContentColor = accentPalette.onContainer,
-        )
-        if (compact) {
-            val actionColors = IconButtonDefaults.iconButtonColors(
-                contentColor = accentPalette.onQuietContainer,
-                disabledContentColor = disabledActionInk,
-            )
-            Surface(
-                modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 620.dp).fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = actionContainer,
-                contentColor = accentPalette.onQuietContainer,
-            ) {
-                FlowRow(horizontalArrangement = Arrangement.SpaceEvenly) {
-                    FilledIconToggleButton(
-                        checked = isFavorite,
-                        onCheckedChange = onFavorite,
-                        enabled = player.canFavorite,
-                        modifier = Modifier.size(48.dp),
-                        colors = toggleColors,
-                    ) {
-                        Icon(
-                            if (isFavorite) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                            contentDescription = if (isFavorite) strings.liked else strings.like,
-                        )
-                    }
-                    IconButton(
-                        onClick = onQueue,
-                        enabled = player.canOpenQueue,
-                        modifier = Modifier.size(48.dp),
-                        colors = actionColors,
-                    ) {
-                        Icon(AppIcons.QueueMusic, contentDescription = strings.queue)
-                    }
-                    IconButton(
-                        onClick = onComments,
-                        enabled = player.canComment,
-                        modifier = Modifier.size(48.dp),
-                        colors = actionColors,
-                    ) {
-                        Icon(AppIcons.Comment, contentDescription = strings.comments)
-                    }
-                    PlayModeButton(
-                        player = player,
-                        onReveal = onReveal,
-                        modifier = Modifier.size(48.dp),
-                        colors = toggleColors,
-                    )
-                }
-            }
-            return@Column
-        }
-        // The original connecting ends and press motion, in the quieter lyrics palette.
-        val favoriteInteraction = remember { MutableInteractionSource() }
-        val queueInteraction = remember { MutableInteractionSource() }
-        val commentsInteraction = remember { MutableInteractionSource() }
-        val shuffleInteraction = remember { MutableInteractionSource() }
-        val actionColors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = actionContainer,
-            contentColor = accentPalette.onQuietContainer,
-            disabledContainerColor = actionContainer,
-            disabledContentColor = disabledActionInk,
-        )
-        // The overload with overflow builds its own buttons with global theme colors.
-        // Keep the lyric palette by supplying these four buttons directly.
-        @Suppress("DEPRECATION")
-        ButtonGroup(
-            modifier = Modifier
-                .padding(horizontal = 16.dp)
-                .widthIn(max = 620.dp)
-                .fillMaxWidth()
-                .height(56.dp),
-            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-        ) {
-            // The inner corners of a connected group: small, so the joins read as one strip.
-            val joinShape = RoundedCornerShape(8.dp)
-            FilledIconToggleButton(
-                checked = isFavorite,
-                onCheckedChange = onFavorite,
-                enabled = player.canFavorite,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .animateWidth(favoriteInteraction),
-                shape = ButtonGroupDefaults.connectedLeadingButtonShape,
-                interactionSource = favoriteInteraction,
-                colors = toggleColors,
-            ) {
-                Icon(
-                    imageVector = if (isFavorite) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                    contentDescription = if (isFavorite) strings.liked else strings.like,
-                )
-            }
-            FilledTonalIconButton(
-                onClick = onQueue,
-                enabled = player.canOpenQueue,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .animateWidth(queueInteraction),
-                shape = joinShape,
-                interactionSource = queueInteraction,
-                colors = actionColors,
-            ) {
-                Icon(AppIcons.QueueMusic, contentDescription = strings.queue)
-            }
-            FilledTonalIconButton(
-                onClick = onComments,
-                enabled = player.canComment,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .animateWidth(commentsInteraction),
-                shape = joinShape,
-                interactionSource = commentsInteraction,
-                colors = actionColors,
-            ) {
-                Icon(AppIcons.Comment, contentDescription = strings.comments)
-            }
-            PlayModeButton(
-                player = player,
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ExpandedPlaybackCard(
+                nowPlaying = nowPlaying,
+                occurrence = occurrence,
+                hasPosition = hasPosition,
+                accentPalette = accentPalette,
+                compact = compact,
+                seekInteractionSource = seekInteractionSource,
                 onReveal = onReveal,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .animateWidth(shuffleInteraction),
-                shape = ButtonGroupDefaults.connectedTrailingButtonShape,
-                interactionSource = shuffleInteraction,
-                colors = toggleColors,
+                onCollapse = onCollapse,
+                onSeek = onSeek,
+                onPrevious = onPrevious,
+                onPlayPause = onPlayPause,
+                onNext = onNext,
             )
+            IslandActions(player, accentPalette, onReveal, compact)
         }
+    }
+}
+
+/** Same icon rhythm at every width. Let a very narrow pane wrap rather than shrink hit areas. */
+@Composable
+private fun IslandActions(
+    player: PlatformPlayer,
+    palette: ContentAccentPalette,
+    onReveal: () -> Unit,
+    compact: Boolean,
+) {
+    val ink = palette.onContainer.copy(alpha = 0.84f)
+    val disabled = palette.onContainer.copy(alpha = 0.36f)
+    val colors = IconButtonDefaults.iconButtonColors(contentColor = ink, disabledContentColor = disabled)
+    val toggles = IconButtonDefaults.iconToggleButtonColors(
+        containerColor = Color.Transparent, contentColor = ink,
+        disabledContainerColor = Color.Transparent, disabledContentColor = disabled,
+        checkedContainerColor = Color.Transparent, checkedContentColor = palette.accent,
+    )
+    val target = Modifier.size(48.dp)
+    val liked = player.isFavorite
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = if (compact) 4.dp else 8.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        IconToggleButton(
+            checked = liked, onCheckedChange = { onReveal(); player.favorite() },
+            enabled = player.canFavorite, modifier = target, colors = toggles,
+        ) {
+            Icon(if (liked) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                contentDescription = if (liked) strings.liked else strings.like)
+        }
+        IconButton(onClick = { onReveal(); player.openQueue() }, enabled = player.canOpenQueue,
+            modifier = target, colors = colors) {
+            Icon(AppIcons.QueueMusic, contentDescription = strings.queue)
+        }
+        IconButton(onClick = { onReveal(); player.openComments() }, enabled = player.canComment,
+            modifier = target, colors = colors) {
+            Icon(AppIcons.Comment, contentDescription = strings.comments)
+        }
+        PlayModeButton(player = player, onReveal = onReveal, modifier = target, colors = toggles)
     }
 }
 
@@ -508,7 +398,6 @@ private fun ExpandedPlaybackCard(
     occurrence: Long,
     hasPosition: Boolean,
     accentPalette: ContentAccentPalette,
-    forceOpaqueSurface: Boolean,
     compact: Boolean,
     seekInteractionSource: MutableInteractionSource,
     onReveal: () -> Unit,
@@ -558,7 +447,7 @@ private fun ExpandedPlaybackCard(
         )
     }
     val transport: @Composable () -> Unit = {
-        IslandTransportButtons(nowPlaying, accentPalette, onPrevious, onPlayPause, onNext)
+        IslandTransportButtons(nowPlaying, onPrevious, onPlayPause, onNext)
     }
     val titleRow: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -585,16 +474,7 @@ private fun ExpandedPlaybackCard(
             }
         }
     }
-    Surface(
-        modifier = Modifier
-            .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 4.dp else 8.dp)
-            .widthIn(max = 620.dp)
-            .fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = accentPalette.container.copy(alpha = if (forceOpaqueSurface) 1f else 0.94f),
-        contentColor = accentPalette.onContainer,
-        tonalElevation = 0.dp,
-    ) {
+    Box(Modifier.fillMaxWidth()) {
         if (compact) {
             BoxWithConstraints(Modifier.padding(horizontal = 8.dp)) {
                 val inlineTransport = maxWidth >= 312.dp
@@ -659,7 +539,6 @@ private fun ExpandedPlaybackCard(
 @Composable
 private fun IslandTransportButtons(
     nowPlaying: NowPlayingUiState,
-    accentPalette: ContentAccentPalette,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -667,25 +546,17 @@ private fun IslandTransportButtons(
     val isPlaying = nowPlaying.isPlaying
     FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
         if (nowPlaying.canPrevious) IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
-            Icon(AppIcons.SkipPrevious, contentDescription = strings.previous)
+            Icon(AppIcons.SkipPrevious, contentDescription = strings.previous, modifier = Modifier.size(26.dp))
         }
-        if (nowPlaying.canToggle) FilledIconButton(
-            onClick = onPlayPause,
-            modifier = Modifier.size(48.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(
-                containerColor = accentPalette.accent,
-                contentColor = accentPalette.onAccent,
-                disabledContainerColor = accentPalette.accent.copy(alpha = 0.12f),
-                disabledContentColor = accentPalette.onAccent.copy(alpha = 0.38f),
-            ),
-        ) {
+        if (nowPlaying.canToggle) IconButton(onClick = onPlayPause, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = if (isPlaying) AppIcons.Pause else AppIcons.PlayArrow,
                 contentDescription = if (isPlaying) strings.pause else strings.play,
+                modifier = Modifier.size(32.dp),
             )
         }
         if (nowPlaying.canNext) IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
-            Icon(AppIcons.SkipNext, contentDescription = strings.next)
+            Icon(AppIcons.SkipNext, contentDescription = strings.next, modifier = Modifier.size(26.dp))
         }
     }
 }

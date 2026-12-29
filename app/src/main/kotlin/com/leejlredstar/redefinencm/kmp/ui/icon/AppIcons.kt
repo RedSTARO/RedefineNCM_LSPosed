@@ -1,4 +1,5 @@
 // RedefineNCM_KMP@8c2cc52 (ui/icon/AppIcons.kt) — LSPosed Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
+// Modified 2026-12-29: original rounded player glyphs shared by the deck and AMLL.
 package com.leejlredstar.redefinencm.kmp.ui.icon
 
 import androidx.compose.ui.graphics.Color
@@ -11,10 +12,8 @@ import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
 
 /**
- * Material Symbols（outlined 家族，24px，fill=1；FavoriteBorder 为 fill=0）。
- * 取代已弃用的 compose.materialIconsExtended（冻结在 1.7.3）。
- *
- * Path 数据来自 google/material-design-icons `symbols/web/<name>/materialsymbolsoutlined/`，
+ * 播放控件使用独立绘制的 24 单位矢量图。其余 symbol() 路径来自
+ * google/material-design-icons `symbols/web/<name>/materialsymbolsoutlined/`，
  * viewBox 为 `0 -960 960 960`，故用 group(translationY = 960f) 平移到正坐标系。
  */
 object AppIcons {
@@ -25,7 +24,8 @@ object AppIcons {
         symbol("Clear", "m256-200-56-56 224-224-224-224 56-56 224 224 224-224 56 56-224 224 224 224-56 56-224-224-224 224Z")
     }
     val Refresh: ImageVector by lazy {
-        symbol("Refresh", "M480-160q-134 0-227-93t-93-227q0-134 93-227t227-93q69 0 132 28.5T720-690v-110h80v280H520v-80h168q-32-56-87.5-88T480-720q-100 0-170 70t-70 170q0 100 70 170t170 70q77 0 139-44t87-116h84q-28 106-114 173t-196 67Z")
+        playerGlyph("Refresh", line = "M20.5 10C19.5 5.9 16.3 3.5 12 3.5C7.1 3.5 3.5 7.3 3.5 12" +
+            "C3.5 16.8 7.2 20.5 12 20.5C15.6 20.5 18.6 18.5 20 15.4M15.2 10H20.6V4.6")
     }
     val Info: ImageVector by lazy {
         symbol("Info", "M440-280h80v-240h-80v240Zm40-320q17 0 28.5-11.5T520-640q0-17-11.5-28.5T480-680q-17 0-28.5 11.5T440-640q0 17 11.5 28.5T480-600Zm0 520q-83 0-156-31.5T197-197q-54-54-85.5-127T80-480q0-83 31.5-156T197-763q54-54 127-85.5T480-880q83 0 156 31.5T763-763q54 54 85.5 127T880-480q0 83-31.5 156T763-197q-54 54-127 85.5T480-80Zm0-80q134 0 227-93t93-227q0-134-93-227t-227-93q-134 0-227 93t-93 227q0 134 93 227t227 93Z")
@@ -46,49 +46,78 @@ object AppIcons {
         symbol("KeyboardArrowLeft", "M560-240 320-480l240-240 56 56-184 184 184 184-56 56Z", autoMirror = true)
     }
     val KeyboardArrowDown: ImageVector by lazy {
-        symbol("KeyboardArrowDown", "M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z")
+        playerGlyph("KeyboardArrowDown", line = "M4.5 8.6L12 15.6L19.5 8.6", weight = 2.65f)
     }
     val KeyboardArrowRight: ImageVector by lazy {
         symbol("KeyboardArrowRight", "M504-480 320-664l56-56 240 240-240 240-56-56 184-184Z", autoMirror = true)
     }
-    val PlayArrow: ImageVector by lazy {
-        symbol("PlayArrow", "M320-200v-560l440 280-440 280Z")
+    // The paired triangles share a waist. Mirror the whole shape, including its optical inset.
+    private const val Skip = "M1.4 6.5C1.4 5.2 2.35 4.7 3.46 5.41L11.76 10.76V6.5" +
+        "C11.76 5.2 12.72 4.7 13.82 5.41L22.1 10.78C23.2 11.49 23.2 12.51 22.1 13.22" +
+        "L13.82 18.59C12.72 19.3 11.76 18.8 11.76 17.5V13.24L3.46 18.59" +
+        "C2.35 19.3 1.4 18.8 1.4 17.5Z"
+    val SkipPrevious by lazy { playerGlyph("SkipPrevious", solid = Skip, flipped = true, autoMirror = true) }
+    val SkipNext by lazy { playerGlyph("SkipNext", solid = Skip, autoMirror = true) }
+    val PlayArrow by lazy {
+        playerGlyph("PlayArrow", solid = "M5.1 4.12C5.1 2.55 6.32 1.87 7.66 2.67L20.86 10.52" +
+            "C22.27 11.36 22.27 12.64 20.86 13.48L7.66 21.33C6.32 22.13 5.1 21.45 5.1 19.88Z")
     }
-    val Pause: ImageVector by lazy {
-        symbol("Pause", "M560-200v-560h160v560H560Zm-320 0v-560h160v560H240Z")
+    val Pause by lazy {
+        playerGlyph("Pause", solid = "M6.1 2.5H8.6Q10.1 2.5 10.1 4V20Q10.1 21.5 8.6 21.5H6.1" +
+            "Q4.6 21.5 4.6 20V4Q4.6 2.5 6.1 2.5ZM15.4 2.5H17.9Q19.4 2.5 19.4 4V20" +
+            "Q19.4 21.5 17.9 21.5H15.4Q13.9 21.5 13.9 20V4Q13.9 2.5 15.4 2.5Z")
     }
-    val Shuffle: ImageVector by lazy {
-        symbol("Shuffle", "M560-160v-80h104L537-367l57-57 126 126v-102h80v240H560Zm-344 0-56-56 504-504H560v-80h240v240h-80v-104L216-160Zm151-377L160-744l56-56 207 207-56 56Z")
+
+    private const val Heart = "M12 6.52C10.86 4.67 9.21 3.65 7.12 3.65C4.27 3.65 2.25 5.9 2.25 8.82" +
+        "C2.25 12.65 5.56 16.07 11.31 20.24Q12 20.74 12.69 20.24" +
+        "C18.44 16.07 21.75 12.65 21.75 8.82C21.75 5.9 19.73 3.65 16.88 3.65C14.79 3.65 13.14 4.67 12 6.52Z"
+    val FavoriteBorder by lazy { playerGlyph("FavoriteBorder", line = Heart) }
+    val Favorite by lazy { playerGlyph("Favorite", line = Heart, solid = Heart) }
+    val QueueMusic by lazy {
+        playerGlyph("QueueMusic", autoMirror = true, line = "M7.4 5.5H21.5M7.4 12H21.5M7.4 18.5H21.5",
+            solid = dot(2.9f, 5.5f) + dot(2.9f, 12f) + dot(2.9f, 18.5f))
     }
-    val Repeat: ImageVector by lazy {
-        classic("Repeat", "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z")
+    val Comment by lazy {
+        playerGlyph("Comment", autoMirror = true,
+            line = "M12 3.3C6.33 3.3 2 6.7 2 11.28C2 13.9 3.42 16.06 5.78 17.57" +
+                "C5.65 18.76 5.1 19.91 4.2 20.95C6.38 20.91 8.3 20.2 9.78 19.06" +
+                "Q10.89 19.25 12 19.25C17.67 19.25 22 15.86 22 11.28C22 6.7 17.67 3.3 12 3.3Z",
+            solid = dot(7.6f, 11.36f) + dot(12f, 11.36f) + dot(16.4f, 11.36f))
     }
-    val RepeatOne: ImageVector by lazy {
-        classic("RepeatOne", "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zM13 15V9h-1l-2 1v1h1.5v4z")
+    val FormatQuote by lazy {
+        playerGlyph("FormatQuote",
+            line = "M6.7 3.6H17.3Q21.85 3.6 21.85 8.15V13.95Q21.85 18.5 17.3 18.5H12" +
+                "L7.45 21.55V18.5H6.7Q2.15 18.5 2.15 13.95V8.15Q2.15 3.6 6.7 3.6Z",
+            solid = "M7.37 14.25C9 13.35 9.37 12.55 9.4 11.89C6.49 12.14 6.22 7.8 9.17 7.8" +
+                "C12.52 7.8 11.81 13.74 8 15.24ZM13.1 14.25C14.73 13.35 15.1 12.55 15.13 11.89" +
+                "C12.22 12.14 11.95 7.8 14.9 7.8C18.25 7.8 17.54 13.74 13.73 15.24Z")
     }
-    val HeartPulse: ImageVector by lazy {
-        outlined("HeartPulse", "M12 20s-9-5.7-9-11a4.5 4.5 0 0 1 9-1a4.5 4.5 0 0 1 9 1c0 5.3-9 11-9 11z M8 12h2l1.25-2 1.5 4 1.25-2H16")
+
+    private const val Loop = "M3 13V11C3 7.8 4.96 5.9 8.1 5.9H18.9M15.9 3L18.9 5.9L15.9 8.8" +
+        "M21 11V13C21 16.2 19.04 18.1 15.9 18.1H5.1M8.1 21L5.1 18.1L8.1 15.2"
+    val Repeat by lazy { playerGlyph("Repeat", line = Loop) }
+    val RepeatOne by lazy { playerGlyph("RepeatOne", line = Loop + "M10.55 10.4L12.7 8.95V15.05") }
+    val Shuffle by lazy {
+        playerGlyph("Shuffle", line = "M2.3 17.5H4C10.1 17.5 11.2 6.5 17.6 6.5H21.3M18.25 3.5L21.3 6.5L18.25 9.5" +
+            "M2.3 6.5H4C6.4 6.5 8.1 8.2 9.26 9.8M12.65 14.28C14.05 16.18 15.54 17.5 17.6 17.5H21.3" +
+            "M18.25 14.5L21.3 17.5L18.25 20.5")
     }
-    val CenterFocus: ImageVector by lazy {
-        classic("CenterFocus", "M3 9V3h6v2H5v4zm12-6h6v6h-2V5h-4zm6 12v6h-6v-2h4v-4zm-12 6H3v-6h2v4h4zm3-13a4 4 0 1 1 0 8 4 4 0 0 1 0-8z")
+    val HeartPulse by lazy {
+        playerGlyph("HeartPulse", line = Heart + "M6.9 11.54H9.42L11.08 8.91L13.04 14.37L14.64 11.54H17.1", weight = 1.7f)
     }
-    val PlaylistPlay: ImageVector by lazy {
-        classic("PlaylistPlay", "M3 6h13v2H3zm0 4h13v2H3zm0 4h8v2H3zm11-1l7 4-7 4v-8z", autoMirror = true)
+    val CenterFocus by lazy {
+        playerGlyph("CenterFocus", line = "M3 8V6.5Q3 3 6.5 3H8M16 3H17.5Q21 3 21 6.5V8" +
+            "M21 16V17.5Q21 21 17.5 21H16M8 21H6.5Q3 21 3 17.5V16", solid = dot(12f, 12f, 4f))
     }
-    val Infinite: ImageVector by lazy {
-        outlined("Infinite", "M12 12C10 9.5 8.7 7.5 6.5 7.5a4.5 4.5 0 0 0 0 9c2.2 0 3.5-2 5.5-4.5s3.3-4.5 5.5-4.5a4.5 4.5 0 0 1 0 9c-2.2 0-3.5-2-5.5-4.5z")
+    val PlaylistPlay by lazy {
+        playerGlyph("PlaylistPlay", autoMirror = true, line = "M2.8 5.5H20M2.8 12H11M2.8 18.5H11",
+            solid = "M15 10.87Q15 9.43 16.22 10.21L22.05 14.18Q23.1 14.93 22.05 15.68" +
+                "L16.22 19.65Q15 20.43 15 18.99Z")
     }
-    val QueueMusic: ImageVector by lazy {
-        symbol("QueueMusic", "M640-160q-50 0-85-35t-35-85q0-50 35-85t85-35q11 0 21 1.5t19 6.5v-328h200v80H760v360q0 50-35 85t-85 35ZM120-320v-80h320v80H120Zm0-160v-80h480v80H120Zm0-160v-80h480v80H120Z", autoMirror = true)
-    }
-    val Comment: ImageVector by lazy {
-        symbol("Comment", "M240-400h480v-80H240v80Zm0-120h480v-80H240v80Zm0-120h480v-80H240v80Zm-80 400q-33 0-56.5-23.5T80-320v-480q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v720L720-240H160Z", autoMirror = true)
-    }
-    val Favorite: ImageVector by lazy {
-        symbol("Favorite", "m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Z")
-    }
-    val FavoriteBorder: ImageVector by lazy {
-        symbol("FavoriteBorder", "m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Zm0-108q96-86 158-147.5t98-107q36-45.5 50-81t14-70.5q0-60-40-100t-100-40q-47 0-87 26.5T518-680h-76q-15-41-55-67.5T300-774q-60 0-100 40t-40 100q0 35 14 70.5t50 81q36 45.5 98 107T480-228Zm0-273Z")
+    val Infinite by lazy {
+        playerGlyph("Infinite", weight = 2.15f, line = "M12 12C9.68 8.86 8.21 7.35 6.16 7.35" +
+            "C.62 7.35 .62 16.65 6.16 16.65C10.42 16.65 13.58 7.35 17.84 7.35" +
+            "C23.38 7.35 23.38 16.65 17.84 16.65C15.79 16.65 14.32 15.14 12 12Z")
     }
     val Download: ImageVector by lazy {
         symbol("Download", "M480-320 280-520l56-58 104 104v-326h80v326l104-104 56 58-200 200ZM240-160q-33 0-56.5-23.5T160-240v-120h80v120h480v-120h80v120q0 33-23.5 56.5T720-160H240Z")
@@ -105,16 +134,6 @@ object AppIcons {
     /** [VolumeUp] without its outer wave. */
     val VolumeDown: ImageVector by lazy {
         symbol("VolumeDown", "M120-360v-240h160l200-200v640L280-360H120Zm440 40v-322q47 22 73.5 66t26.5 96q0 51-26.5 94.5T560-320Z")
-    }
-    /** Apple Music's lyrics affordance: a pair of English closing quotation marks. */
-    val FormatQuote: ImageVector by lazy {
-        classic("FormatQuote", "M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z")
-    }
-    val SkipPrevious: ImageVector by lazy {
-        classic("SkipPrevious", "M6 6h2v12H6zm3.5 6l8.5 6V6z", autoMirror = true)
-    }
-    val SkipNext: ImageVector by lazy {
-        classic("SkipNext", "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z", autoMirror = true)
     }
     /** Artwork placeholder and "a song" in empty states; GraphicEq stays for listening. */
     val MusicNote: ImageVector by lazy {
@@ -200,11 +219,25 @@ private fun classic(name: String, pathData: String, autoMirror: Boolean = false)
         addPath(pathData = addPathNodes(pathData), fill = SolidColor(Color.Black))
     }.build()
 
-private fun outlined(name: String, pathData: String): ImageVector =
-    ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
-        addPath(pathData = addPathNodes(pathData), stroke = SolidColor(Color.Black),
-            strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    }.build()
+private fun dot(x: Float, y: Float, r: Float = 1.35f) =
+    "M${x - r} $y a$r $r 0 1 0 ${2 * r} 0 a$r $r 0 1 0 ${-2 * r} 0Z"
+
+// All paints receive the same Icon tint, including when disabled. Parse each path only once.
+private fun playerGlyph(
+    name: String,
+    solid: String? = null,
+    line: String? = null,
+    weight: Float = 1.95f,
+    flipped: Boolean = false,
+    autoMirror: Boolean = false,
+): ImageVector = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = autoMirror).apply {
+    val ink = SolidColor(Color.Black)
+    group(scaleX = if (flipped) -1f else 1f, pivotX = 12f) {
+        if (solid != null) addPath(pathData = addPathNodes(solid), fill = ink)
+        if (line != null) addPath(pathData = addPathNodes(line), stroke = ink,
+            strokeLineWidth = weight, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    }
+}.build()
 
 private fun symbol(name: String, pathData: String, autoMirror: Boolean = false): ImageVector =
     ImageVector.Builder(
