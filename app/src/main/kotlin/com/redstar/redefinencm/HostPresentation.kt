@@ -23,7 +23,7 @@ private inline fun <T> hostValue(block: () -> T): T? = try {
 internal class HostPresentation(
     private val activity: Activity,
     service: Class<*>? = hostValue { activity.javaClass.classLoader!!.loadClass("$HOST_CODE.service.MainProcessPlayService") },
-    client: Class<*>? = hostValue { resolveClient(activity.javaClass.classLoader) },
+    client: Class<*>? = hostValue { activity.javaClass.classLoader?.let(::resolveClient) },
     lyricClock: Class<*>? = hostValue { activity.javaClass.classLoader!!.loadClass("$HOST_CODE.module.lyric.j") },
 ) {
     /** Artwork is borrowed from the host. Copy it before retaining it; never recycle the original. */
@@ -47,7 +47,12 @@ internal class HostPresentation(
     private val uiMusic = hostValue { client?.let(::uiMusicGetter) }
     private val time = hostValue { client?.getMethod("getCurrentTime") }
     private val playing = hostValue { client?.getMethod("isPlaying") }
-    private val timer = hostValue { client?.let(::timerGetter) }
+    private val timer = client?.let { type ->
+        // Getter, subscribe and unsubscribe moved together. In 9.6.50 b() is a boolean.
+        listOf(Triple("w", "c", "b"), Triple("y", "c", "a"), Triple("x", "f", "e"))
+            .mapNotNull { (getter, add, remove) -> hostValue { TimerApi(type, getter, add, remove) } }
+            .singleOrNull()
+    }
     private val cover = hostValue { current?.let { Cover(activity.javaClass, it.returnType) } }
     private val binding by lazy(LazyThreadSafetyMode.NONE) {
         hostValue { if (service != null && current != null) PageBinding(activity.javaClass, service, current.returnType) else null }
@@ -97,14 +102,14 @@ internal class HostPresentation(
         private val musicId = info.returnType.getMethod("getMusicId")
         // Same BasePlayerManager method as MainProcessPlayService.isMusicDownloaded.
         // ai0.p0.Q0 also takes MusicInfo but checks isLocalMusic, not the download flag.
-        private val downloaded = listOf("un0.j" to "O0", "jo0.j" to "Q0").firstNotNullOfOrNull { (type, name) ->
+        private val downloaded = listOf("en0.j" to "O0", "un0.j" to "O0", "jo0.j" to "Q0").firstNotNullOfOrNull { (type, name) ->
             slimSignature { host.classLoader!!.loadClass(type).slimMethod(name, java.lang.Boolean.TYPE, music, static = true) }
         }
         private val paused = service.getMethod("isPlayingPausedByUserOrStopped")
         private val playing = service.getMethod("isRealPlaying")
         private val playType = service.getMethod("getPlayType")
         // The typed receiver lives on the page superclass; its obfuscated name is not stable.
-        private val receive = generateSequence(host.superclass) { it.superclass }
+        private val receive = generateSequence<Class<*>>(host.superclass) { it.superclass }
             .mapNotNull { superclass -> superclass.declaredMethods.firstOrNull {
                 it.name == "onTypedMusicInfo" && it.returnType == Void.TYPE &&
                     it.parameterTypes.contentEquals(arrayOf(Integer.TYPE, Integer.TYPE, Any::class.java))
@@ -146,22 +151,21 @@ internal class HostPresentation(
     private fun uiId() = hostValue { uiMusic?.invoke(player)?.let { id?.invoke(it) as? Long } }
 
     private companion object {
-        /** The player client singleton moved between utility names; keep the class that still
-         *  exposes the static self getter both builds use. */
+        /** 9.6.50 reuses vj and wj for unrelated classes; verify the client before invoking it. */
         fun resolveClient(loader: ClassLoader): Class<*>? {
-            for (name in listOf("$HOST_CODE.utils.wj", "$HOST_CODE.utils.vj")) {
-                val type = runCatching { loader.loadClass(name) }.getOrNull() ?: continue
-                if (type.declaredMethods.any {
-                        Modifier.isStatic(it.modifiers) && it.parameterCount == 0 && it.returnType == type
-                    }) {
-                    return type
+            return listOf("xj", "vj", "wj").firstNotNullOfOrNull { name ->
+                hostValue {
+                    val type = loader.loadClass("$HOST_CODE.utils.$name")
+                    selfGetter(type)
+                    check(type.getMethod("getCurrentTime").returnType == Integer.TYPE)
+                    check(type.getMethod("isPlaying").returnType == java.lang.Boolean.TYPE)
+                    type
                 }
             }
-            return null
         }
 
         fun selfGetter(client: Class<*>): java.lang.reflect.Method =
-            client.declaredMethods.firstOrNull {
+            client.declaredMethods.singleOrNull {
                 Modifier.isStatic(it.modifiers) && it.parameterCount == 0 && it.returnType == client
             } ?: error("No self getter on $client")
 
@@ -173,27 +177,23 @@ internal class HostPresentation(
                     runCatching { it.returnType.getMethod("getFilterMusicId") }.getOrNull()
                         ?.returnType == java.lang.Long.TYPE
             }
-            return candidates.firstOrNull { it.name == "h6" } ?: candidates.firstOrNull { it.name == "j6" }
+            return candidates.singleOrNull { it.name == "h6" || it.name == "j6" || it.name == "i6" }
                 ?: candidates.singleOrNull() ?: error("No UI music getter on $client")
         }
+    }
 
-        /** w returned the progress timer; find the type that still adds and removes one listener. */
-        fun timerGetter(client: Class<*>): java.lang.reflect.Method {
-            val named = client.methods.firstOrNull {
-                it.name == "w" && it.parameterCount == 0 && !Modifier.isStatic(it.modifiers)
-            }
-            if (named != null) return named
-            return client.methods.firstOrNull { candidate ->
-                candidate.parameterCount == 0 && !Modifier.isStatic(candidate.modifiers) &&
-                    candidate.returnType != Any::class.java &&
-                    runCatching {
-                        val type = candidate.returnType
-                        val add = type.methods.single { it.name == "c" && it.parameterCount == 1 }
-                        val listener = add.parameterTypes.single()
-                        listener.isInterface && type.getMethod("b", listener) != null &&
-                            listener.getMethod("a", Integer.TYPE, Integer.TYPE, java.lang.Boolean.TYPE) != null
-                    }.getOrDefault(false)
-            } ?: error("No progress timer getter on $client")
+    private class TimerApi(client: Class<*>, getterName: String, addName: String, removeName: String) {
+        val getter = client.getMethod(getterName).apply { check(!Modifier.isStatic(modifiers)) }
+        val add = getter.returnType.methods.single {
+            it.name == addName && !Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE &&
+                it.parameterTypes.singleOrNull()?.isInterface == true
+        }
+        val listener = add.parameterTypes.single()
+        val remove = getter.returnType.getMethod(removeName, listener).apply {
+            check(!Modifier.isStatic(modifiers) && returnType == Void.TYPE)
+        }
+        val tick = listener.getMethod("a", Integer.TYPE, Integer.TYPE, java.lang.Boolean.TYPE).apply {
+            check(!Modifier.isStatic(modifiers) && returnType == Void.TYPE)
         }
     }
 
@@ -218,15 +218,12 @@ internal class HostPresentation(
         }
     }
 
-    /** mi0.q.c adds a listener, b removes only that listener. Never start or change the timer. */
+    /** Never start or change the timer; remove only our own listener. */
     fun observePosition(onPosition: (Long, Long) -> Unit): AutoCloseable? = hostValue {
         if (Looper.myLooper() !== Looper.getMainLooper()) return null
-        val getter = timer ?: return null
-        val source = getter.invoke(player) ?: return null
-        val add = getter.returnType.methods.single { it.name == "c" && it.parameterCount == 1 }
-        val type = add.parameterTypes.single()
-        val remove = getter.returnType.getMethod("b", type)
-        val tick = type.getMethod("a", Integer.TYPE, Integer.TYPE, java.lang.Boolean.TYPE)
+        val api = timer ?: return null
+        val source = api.getter.invoke(player) ?: return null
+        val type = api.listener
         val main = Handler(Looper.getMainLooper())
         var callback: ((Long, Long) -> Unit)? = onPosition
         val listener = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { proxy, method, args ->
@@ -235,7 +232,7 @@ internal class HostPresentation(
                 "hashCode" -> System.identityHashCode(proxy)
                 "toString" -> "RedefineNCM.Position"
                 else -> {
-                    if (method == tick && Looper.myLooper() === main.looper && callback != null) hostValue dispatch@{
+                    if (method == api.tick && Looper.myLooper() === main.looper && callback != null) hostValue dispatch@{
                         val ms = args!![0] as Int
                         val total = args[1] as Int
                         val key = uiId() ?: return@dispatch
@@ -254,11 +251,11 @@ internal class HostPresentation(
                 }
             }
         }
-        add.invoke(source, listener)
+        api.add.invoke(source, listener)
         AutoCloseable {
             if (callback != null) {
                 callback = null
-                hostValue { remove.invoke(source, listener) }
+                hostValue { api.remove.invoke(source, listener) }
             }
         }
     }
@@ -333,7 +330,7 @@ internal class HostPresentation(
             it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) &&
                 ViewFlipper::class.java.isAssignableFrom(it.returnType)
         }.let { flippers ->
-            flippers.firstOrNull { it.name == "D4" } ?: flippers.firstOrNull { it.name == "h4" }
+            flippers.singleOrNull { it.name == "D4" || it.name == "h4" || it.name == "g4" }
                 ?: flippers.singleOrNull() ?: error("No disc view accessor on $host")
         }
         private val album = music.getMethod("getAlbumCoverUrl")

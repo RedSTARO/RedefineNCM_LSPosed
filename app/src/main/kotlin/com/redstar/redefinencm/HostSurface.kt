@@ -24,6 +24,7 @@ import com.redstar.redefinencm.playback.*
 import com.redstar.redefinencm.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** A foreground activity owns exactly one set of views, gestures, artwork and lyric jobs. */
 internal class HostSurface(
@@ -164,7 +165,7 @@ internal class HostSurface(
         if (source != null && panel?.activeSongPage == true && focused) {
             native.bindIfMissing(raw.selection, source)
         }
-        val supported = if (source?.playing != null) transport.supported() else emptySet()
+        val supported = if (source?.playing != null) transport.supported(source.songId) else emptySet()
         val state = when {
             Action.PAUSE in supported -> Transport.PLAYING
             Action.PLAY in supported -> Transport.PAUSED
@@ -240,7 +241,7 @@ internal class HostSurface(
             // Re-read the host on this main-thread turn. Never replay a failed business call.
             refreshPresentation()
             if (!current()) return@launch
-            if (transport.submit(action, target) && action == Action.SEEK) seekRefresh++
+            if (transport.submit(action, target, track?.sample?.media?.songId) && action == Action.SEEK) seekRefresh++
             if (needsSession && key == track?.selection && !unsafeToCover()) refreshPresentation()
         }
     }
@@ -376,8 +377,19 @@ internal class HostSurface(
                     if (song.songId == null && song.candidateSongId != null && song.embeddedLyrics.isNullOrEmpty()) {
                         delay(750L)
                     }
+                    val local = bound ?: song.songId?.let { id ->
+                        nativeLyrics.read(id) ?: if (song.embeddedLyrics.isNullOrEmpty()) {
+                            nativeLyrics.readCached(id) {
+                                // Session metadata can beat PlayerActivity.currentMusic on re-entry.
+                                // Use the page's existing readiness event, never poll or retry HTTP.
+                                withTimeoutOrNull(750L) {
+                                    snapshotFlow { buttonState?.songId }.first { it == id }
+                                }
+                            }
+                        } else null
+                    }
                     lyrics.load(song.songId, song.embeddedLyrics, prefs.netease, prefs.ttml,
-                        prefs.translations, prefs.roman, host = bound ?: song.songId?.let(nativeLyrics::read))
+                        prefs.translations, prefs.roman, host = local)
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { LyricsState.Failed }
             }

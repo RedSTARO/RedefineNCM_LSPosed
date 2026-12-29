@@ -1,8 +1,10 @@
 package com.redstar.redefinencm
 
 import android.app.Activity
+import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -20,7 +22,7 @@ import java.util.concurrent.TimeUnit
 @Config(sdk = [35])
 class HostLyricsTest {
     class MusicInfo(val filterMusicId: Long)
-    enum class LyricState { Lyric_Showing, Lyric_Loading, Lyric_Reset }
+    enum class LyricState { Lyric_Showing, Lyric_Loading, Lyric_Reset, Lyric_Loaded_Or_Update, Lyric_Local_Miss }
 
     class RawData(
         var musicId: Long = 52L,
@@ -30,7 +32,19 @@ class HostLyricsTest {
         var yrcTranslateLyric: String? = "[00:07.00]yrc translation",
         var lrcRomeLyric: String? = "[00:07.00]lrc roman",
         var yrcRomeLyric: String? = "[00:07.00]yrc roman",
+        var lyricInfoType: LyricState = LyricState.Lyric_Loaded_Or_Update,
+        var isLyricValid: Boolean = true,
+        var lyricUserOffset: Long = -1L,
     )
+
+    object Cache {
+        var lookup: (Long) -> RawData? = { null }
+        @JvmStatic fun x0(id: Long): RawData? {
+            check(Looper.myLooper() !== Looper.getMainLooper())
+            return lookup(id)
+        }
+        @JvmStatic fun w0(path: String): RawData = error("Unexpected path: $path")
+    }
 
     class LyricInfo(var rawData: RawData?, var musicId: Long = 52L, var isUnScrolling: Boolean = false)
 
@@ -70,6 +84,12 @@ class HostLyricsTest {
         val currentMusic = MusicInfo(52L)
     }
 
+    class Player950 : Activity() {
+        var x2: FrameLayout? = null
+        var z2: LyricView? = null
+        val currentMusic = MusicInfo(52L)
+    }
+
     private val owner = Robolectric.buildActivity(Player::class.java).setup()
     private val activity = owner.get()
     private val root = FrameLayout(activity)
@@ -92,6 +112,7 @@ class HostLyricsTest {
     }
 
     @After fun close() {
+        Cache.lookup = { null }
         owner.pause().stop().destroy()
     }
 
@@ -156,6 +177,63 @@ class HostLyricsTest {
             page.C2 = actual
             assertNull(HostLyrics(page, types.copy(player = AmbiguousPlayer::class.java)).read(52L))
         } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun currentViewUsesTheOnlyTypedFieldAndNotItsContainer() {
+        val other = Robolectric.buildActivity(Player950::class.java).setup()
+        try {
+            val page = other.get()
+            val actual = PlayerLyricView(page).apply { lyric = bound; lyricInfo = info }
+            page.setContentView(actual)
+            page.z2 = actual
+            assertEquals(data.yrc, HostLyrics(page, types.copy(player = Player950::class.java)).read(52L)?.yrc)
+        } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun unboundViewCanUseOnlyValidMatchingLocalLyricsWithoutTimeShifts() = runBlocking {
+        view.lrcState = LyricState.Lyric_Reset
+        val reader = HostLyrics(activity, types.copy(cache = Cache::class.java))
+        suspend fun cached(id: Long = 52L) = reader.readCached(id) {}
+        var reads = 0
+        Cache.lookup = { id ->
+            assertEquals(52L, id)
+            reads++
+            data
+        }
+        assertNull(cached(0L))
+        assertNull(cached(53L))
+        assertEquals(0, reads)
+        assertEquals(data.yrc, cached()?.yrc)
+        data.musicId = 53L
+        assertNull(cached())
+        data.musicId = 52L
+        data.lyricInfoType = LyricState.Lyric_Local_Miss
+        assertNull(cached())
+        data.lyricInfoType = LyricState.Lyric_Loaded_Or_Update
+        data.isLyricValid = false
+        assertNull(cached())
+        data.isLyricValid = true
+        data.lyricUserOffset = 200L
+        assertNull(cached())
+        data.lyricUserOffset = 0L
+        data.lrc = "[offset: -120]\n[00:07]line"
+        assertNull(cached())
+        data.lrc = "[offset: 0]\n[00:07]line"
+        assertEquals(data.lrc, cached()?.lrc)
+        Cache.lookup = { activity.currentMusic = MusicInfo(53L); data }
+        assertNull(cached())
+    }
+
+    @Test fun waitForPageBindingOnlyWhenNeededAndNeverTrustTheEventAlone() = runBlocking {
+        val reader = HostLyrics(activity, types.copy(cache = Cache::class.java))
+        var reads = 0
+        Cache.lookup = { reads++; data }
+        activity.currentMusic = null
+        assertNull(reader.readCached(52) { activity.currentMusic = MusicInfo(53) })
+        assertEquals(0, reads)
+        assertEquals(data.lrc, reader.readCached(52) { activity.currentMusic = MusicInfo(52) }?.lrc)
+        assertEquals(1, reads)
+        assertNotNull(reader.readCached(52) { error("already bound") })
     }
 
     @Test fun onlyUsesTheCurrentAttachedViewAndIgnoresUnreadyOrUnsupportedHostState() {

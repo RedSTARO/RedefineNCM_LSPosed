@@ -41,13 +41,20 @@ class HostTransportTest {
         companion object { @JvmStatic fun o3() = Unit }
     }
 
-    // The renamed 9.6.48 accessors: lb/ei/Fa/jb/Ff and the ji0 state singleton.
+    class Conflicting : Activity() {
+        fun Jf(): SeekBar? = null
+        fun Ff(): SeekBar? = null
+        fun eb() = Unit
+        fun ii() = Unit
+        fun na() = Unit
+    }
+
+    // The renamed 9.6.48 accessors: lb/ei/Da/jb/Ff and the ji0 state singleton.
     class Renamed : Activity() {
         val calls = mutableListOf<String>()
         lateinit var bar: SeekBar
         fun lb() {
-            val paused = s.a.d().isPaused
-            s.a.d().isPaused = !paused
+            val paused = s948.a.d().isPaused
             s948.a.d().isPaused = !paused
             calls += if (paused) "play" else "pause"
         }
@@ -58,6 +65,31 @@ class HostTransportTest {
             check(value === bar)
             calls += "seek:${value.progress}"
         }
+    }
+
+    class Song(val filterMusicId: Long, val duration: Int)
+
+    open class Base950 : Activity() {
+        val calls = mutableListOf<String>()
+        var positionLabel = 0
+        protected fun eb() {
+            val player = rh0.s.a.d()
+            calls += if (player.isPaused) "play" else "pause"
+            player.isPaused = !player.isPaused
+        }
+        protected fun na() { calls += "next" }
+        fun S9(value: Int) { positionLabel = value }
+    }
+
+    class Player950 : Base950() {
+        lateinit var bar: SeekBar
+        var currentMusic: Song? = Song(42, 95_000)
+        fun Jf(): SeekBar = bar
+        fun ii() { calls += "previous" }
+        protected fun bb(value: SeekBar) { calls += "seek:${value.progress}" }
+        fun tb() { calls += "wrong toggle" }
+        fun Da() { calls += "wrong next" }
+        fun c6() { calls += "wrong previous" }
     }
 
     private val owner = Robolectric.buildActivity(Player::class.java).setup()
@@ -133,7 +165,15 @@ class HostTransportTest {
         }
     }
 
+    @Test fun ambiguousBarSignaturesDoNotPermitGuessingACommandFamily() {
+        val other = Robolectric.buildActivity(Conflicting::class.java).setup()
+        try {
+            assertTrue(HostTransport(other.get()).supported(42).isEmpty())
+        } finally { other.pause().stop().destroy() }
+    }
+
     @Test fun renamedMembersStillDrivePlaybackControls() {
+        service.isPaused = false // Both providers exist in tests. Only the matching one may win.
         s948.a.d().isPaused = true
         val other = Robolectric.buildActivity(Renamed::class.java).setup()
         val renamed = other.get()
@@ -152,6 +192,36 @@ class HostTransportTest {
         } finally {
             s948.a.d().isPaused = true
             s948.a.d().durationMs = 65_000
+            other.pause().stop().destroy()
+        }
+    }
+
+    @Test fun currentPlayerUsesOneCommandFamilyAndRechecksPageDurationBeforeSeeking() {
+        val other = Robolectric.buildActivity(Player950::class.java).setup()
+        val player = other.get()
+        player.bar = SeekBar(player).apply { max = 95_000 }
+        val transport = HostTransport(player)
+        try {
+            assertEquals(setOf(Action.PLAY, Action.NEXT, Action.PREVIOUS, Action.SEEK), transport.supported(42))
+            assertTrue(transport.submit(Action.PLAY, null))
+            assertFalse(transport.submit(Action.PLAY, null))
+            assertTrue(transport.submit(Action.PAUSE, null))
+            assertTrue(transport.submit(Action.NEXT, null))
+            assertTrue(transport.submit(Action.PREVIOUS, null))
+            assertTrue(transport.submit(Action.SEEK, 23_001L, 42))
+            transport.restoreProgress(42, 30_012L)
+            assertEquals(30_012, player.positionLabel)
+            assertFalse(transport.submit(Action.SEEK, 1L))
+            for (stale in listOf(null, Song(43, 95_000), Song(42, 60_000))) {
+                player.currentMusic = stale
+                assertFalse(Action.SEEK in transport.supported(42))
+                assertFalse(transport.submit(Action.SEEK, 8_000L, 42))
+                transport.restoreProgress(42, 8_000L)
+            }
+            assertEquals(30_012, player.bar.progress)
+            assertEquals(listOf("play", "pause", "next", "previous", "seek:23001"), player.calls)
+        } finally {
+            rh0.s.a.d().isPaused = true
             other.pause().stop().destroy()
         }
     }

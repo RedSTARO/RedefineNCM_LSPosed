@@ -57,12 +57,35 @@ class HostPresentationTest {
         var song: Song? = null
         var at = 0
         var playing = false
-        var timer = Timer()
+        val timer = Timer948()
         @JvmStatic fun q7() = this
         fun j6() = song
         fun getCurrentTime() = at
         fun isPlaying() = playing
-        fun w() = timer
+        fun y() = timer
+    }
+
+    class Timer948 {
+        val listeners = mutableListOf<Tick>()
+        fun c(listener: Tick) { listeners.add(listener) }
+        fun a(listener: Tick) { listeners.remove(listener) }
+    }
+
+    class Timer950 {
+        val listeners = mutableListOf<Tick>()
+        fun f(listener: Tick) { listeners.add(listener) }
+        fun e(listener: Tick) { listeners.remove(listener) }
+        fun b() = false
+        fun c(position: Int) = position
+    }
+
+    object Client950 {
+        val timer = Timer950()
+        @JvmStatic fun r7() = this
+        fun i6() = Song()
+        fun getCurrentTime() = 14_553
+        fun isPlaying() = true
+        fun x() = timer
     }
 
     class LyricClock {
@@ -216,6 +239,25 @@ class HostPresentationTest {
         assertEquals(9_001L, reader.positionMs(52))
         assertEquals(true, reader.read()?.playing)
         assertEquals(9_001L, reader.positionMs(52))
+        val connection = checkNotNull(reader.observePosition { _, _ -> })
+        assertEquals(1, RenamedClient.timer.listeners.size)
+        connection.close()
+        assertTrue(RenamedClient.timer.listeners.isEmpty())
+    }
+
+    @Test fun currentClientSubscribesToTypedTimerAndDropsPendingCallbacksAfterClosing() {
+        val reader = HostPresentation(player, Service::class.java, Client950::class.java, null)
+        assertEquals(14_553L, reader.read()?.positionMs)
+        val positions = mutableListOf<Long>()
+        val connection = checkNotNull(reader.observePosition { _, ms -> positions += ms })
+        val callback = Client950.timer.listeners.single()
+        callback.a(15_000, 230_015, true)
+        shadowOf(Looper.getMainLooper()).idle()
+        callback.a(16_000, 230_015, true)
+        connection.close()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(15_000L), positions)
+        assertTrue(Client950.timer.listeners.isEmpty())
     }
 
     @Test fun renamedDiscAccessorStillReadsOnlyDeliveredBitmap() {
