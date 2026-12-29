@@ -55,6 +55,7 @@ dependencies {
     implementation("com.materialkolor:material-color-utilities:4.1.1")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.window:window:1.5.0")
     implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
     implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
     implementation("androidx.core:core:1.15.0")

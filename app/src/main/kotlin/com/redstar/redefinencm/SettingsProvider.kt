@@ -1,6 +1,7 @@
 package com.redstar.redefinencm
 
 import android.content.Context
+import com.redstar.adaptive.WindowSession
 import com.redstar.settings.ModuleProvider
 import com.redstar.settings.SettingsPage
 
@@ -50,6 +51,12 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
 
         精简开关打开表示允许加载，关闭会拦截已适配的入口。细项和底栏名单还受上级开关限制。已打开的页面请重新进入，底栏和启动任务需重启网易云音乐。
     """.trimIndent()) {
+        toggle(Options.ADAPTIVE, "屏幕与布局", "折叠屏与横屏适配", options.adaptive,
+            "跟随系统旋转，首页和子页面按窗口宽度调整。新版播放页可单独开关。") { option(Options.ADAPTIVE, it) }
+        toggle(WindowSession.LANDSCAPE, "屏幕与布局", "固定横屏", options.landscape,
+            "只影响网易云音乐，不修改系统旋转设置。分屏和窗口模式按实际尺寸排版。", options.adaptive) {
+            option(WindowSession.LANDSCAPE, it)
+        }
         toggle("player", "播放页", "新版播放页", options.player, "关闭后使用网易云音乐原播放页") { option("player", it) }
         toggle("motion", "播放页", "播放动效", options.motion, "同时遵循系统的减少动态效果设置") { option("motion", it) }
         toggle("lyrics", "歌词", "AMLL 歌词", options.lyrics,
@@ -126,7 +133,11 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
         reset("reset.player", "更多", "恢复播放与歌词默认设置") {
             save {
                 val edit = Options.preferences(context).edit()
-                for ((key, value) in Options().values()) if (key != Options.FLOATING_DOCK) edit.putBoolean(key, value)
+                for ((key, value) in Options().values()) {
+                    if (key != Options.FLOATING_DOCK && key != Options.ADAPTIVE && key != WindowSession.LANDSCAPE) {
+                        edit.putBoolean(key, value)
+                    }
+                }
                 edit.apply()
             }
         }

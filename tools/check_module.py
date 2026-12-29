@@ -101,7 +101,9 @@ def check_manifest(tree):
         require(sorted(actual) == sorted(expected), f"Unexpected filters on {node.get('name')}: {actual}")
 
     main = 'android.intent.action.MAIN'
-    activity = component('activity', ACTIVITY, exported='true')
+    # Keyboard / keyboardHidden / navigation only; rotations still use normal state restoration.
+    activity = component('activity', ACTIVITY, exported='true', resizeableActivity='true',
+                         configChanges='0x00000070', windowSoftInputMode='0x00000010')
     filters(activity, (main, 'de.robv.android.xposed.category.MODULE_SETTINGS'),
             ('com.redstar.lsposed.action.MODULE_SETTINGS', 'android.intent.category.DEFAULT'))
     api = activity.findall("meta-data[@name='com.redstar.lsposed.API']")

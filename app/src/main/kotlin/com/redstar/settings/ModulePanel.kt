@@ -4,6 +4,7 @@ package com.redstar.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,21 +13,26 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Close
 import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 @Composable
 internal fun ModulePanel(
@@ -34,16 +40,22 @@ internal fun ModulePanel(
     extra: Pair<String, () -> Unit>? = null,
 ) {
     val pkg = module.pkg
-    LifecycleResumeEffect(pkg) {
+    LifecycleStartEffect(pkg) {
         val stopObserving = model.observe(pkg)
-        model.load(pkg)
-        onPauseOrDispose { stopObserving() }
+        onStopOrDispose { stopObserving() }
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (model.target != pkg || !model.busy) model.load(pkg)
     }
     val page = model.page.takeIf { model.target == pkg }
     val error = model.error.takeIf { model.target == pkg }
     val groups = remember(page) { page?.rows.orEmpty().groupBy { it.group } }
+    val names = groups.keys.filterNot { it == "更多" }
+    val inline = names.take(3).takeWhile { groups.getValue(it).size <= 12 }
+    val nested = names.drop(inline.size)
     var group by rememberSaveable(pkg) { mutableStateOf<String?>(null) }
-    var search by rememberSaveable(pkg) { mutableStateOf("") }
+    var query by rememberSaveable(pkg, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+    val search = query.text
     var showGuide by rememberSaveable(pkg) { mutableStateOf(false) }
     var editing by rememberSaveable(pkg) { mutableStateOf<String?>(null) }
     val selected = group?.takeIf { it in groups }
@@ -56,15 +68,45 @@ internal fun ModulePanel(
         }
     }
     val mainList = rememberLazyListState()
+    val categoryList = rememberLazyListState()
     val detailList = rememberLazyListState()
+    val overview = rememberLazyListState()
     val detail = search.isNotBlank() || selected != null
-    val list = if (detail) detailList else mainList
     val focus = LocalFocusManager.current
-    LaunchedEffect(error) { if (error != null) list.scrollToItem(0) }
-    LaunchedEffect(search, selected) { if (detail) detailList.scrollToItem(0) }
+    LaunchedEffect(error) {
+        if (error != null) {
+            mainList.requestScrollToItem(0)
+            categoryList.requestScrollToItem(0)
+            if (detail) detailList.requestScrollToItem(0)
+        }
+    }
+    // Reset only on explicit navigation. A LaunchedEffect(search, selected) also fires on
+    // recreation and would immediately discard the restored lazy-list anchor.
+    fun searchFor(value: TextFieldValue) {
+        if (query.text != value.text) detailList.requestScrollToItem(0)
+        query = value
+    }
+    fun select(name: String?) {
+        focus.clearFocus()
+        if (selected != name || search.isNotEmpty()) detailList.requestScrollToItem(0)
+        // The hidden menu has a different ordering. On the first fold or unfold, keep
+        // the chosen group within reach without moving the row the user just tapped.
+        if (name != null) {
+            val index = nested.indexOf(name)
+            val row = "group:$name"
+            if (index >= 0 && categoryList.layoutInfo.visibleItemsInfo.none { it.key == row }) {
+                categoryList.requestScrollToItem(3 + index) // status, section, overview
+            }
+            if (index >= 0 && mainList.layoutInfo.visibleItemsInfo.none { it.key == row }) {
+                mainList.requestScrollToItem(2 + inline.size + index) // status, common groups, section
+            }
+        }
+        query = TextFieldValue()
+        group = name
+    }
     val goBack: (() -> Unit)? = when {
-        search.isNotBlank() -> ({ focus.clearFocus(); search = "" })
-        selected != null -> ({ group = null })
+        search.isNotEmpty() -> ({ focus.clearFocus(); searchFor(TextFieldValue()) })
+        selected != null -> ({ select(null) })
         else -> back
     }
     BackHandler(enabled = goBack != null) { goBack?.invoke() }
@@ -75,10 +117,9 @@ internal fun ModulePanel(
             editing = row.key
         })
     }
-    Dashboard(title = selected ?: module.label, refreshing = model.busy, refresh = { model.load(pkg) },
-        guide = { showGuide = true }, back = goBack, list = list) { wide, section ->
-        if (error != null || page == null) item {
-            Card(section) {
+    fun LazyListScope.message() {
+        if (error != null || page == null) item("message") {
+            Card {
                 if (error != null) ArrowPreference(title = "重新读取设置", summary = error, onClick = { model.load(pkg) })
                 else BasicComponent(title = "正在读取设置…")
                 if (error != null && page == null && extra != null) {
@@ -86,42 +127,24 @@ internal fun ModulePanel(
                 }
             }
         }
-        if (page == null) return@Dashboard
-        if (!detail) item {
-            Box(section) { StatusCard(page.status, page.summary, module.icon) { showGuide = true } }
+    }
+    fun LazyListScope.status() {
+        message()
+        if (page != null) item("status") {
+            StatusCard(page.status, page.summary, module.icon) { showGuide = true }
         }
-        if (page.rows.size > 20 || search.isNotEmpty()) item(key = "search") {
-            Card(section.padding(top = 12.dp, bottom = 4.dp)) { SearchField(search) { search = it } }
-        }
-        if (detail) {
-            if (filtered.isEmpty()) item { Box(section) { Section("没有匹配的设置") } }
-            // Long, device-dependent feature lists must remain lazy even in a single group.
-            itemsIndexed(filtered, key = { _, row -> "row:${row.key}" }) { index, row ->
-                Column(section.padding(top = 6.dp)) {
-                    if (selected == null && filtered.getOrNull(index - 1)?.group != row.group) Section(row.group)
-                    Card { draw(row) }
-                }
-            }
-        } else {
-            val names = groups.keys.filterNot { it == "更多" }
-            val inline = names.take(3).takeWhile { groups.getValue(it).size <= 12 }
-            val nested = names.drop(inline.size)
-            val cards = @Composable { name: String ->
+    }
+    fun LazyListScope.common() {
+        for (name in inline) item("inline:$name") {
+            Column {
                 Section(name)
                 Card { groups.getValue(name).forEach { row -> key(row.key) { draw(row) } } }
             }
-            val more = @Composable {
-                if (nested.isNotEmpty()) {
-                    Section("分组设置")
-                    Card {
-                        nested.forEach { name ->
-                            val count = groups.getValue(name).count { it.type != "note" }
-                            ArrowPreference(title = name, endActions = {
-                                Text("$count 项", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                            }, onClick = { group = name })
-                        }
-                    }
-                }
+        }
+    }
+    fun LazyListScope.more() {
+        if (page != null) item("more") {
+            Column {
                 Section("更多")
                 Card {
                     groups["更多"]?.forEach { row -> key(row.key) { draw(row) } }
@@ -130,16 +153,54 @@ internal fun ModulePanel(
                         onClick = { showGuide = true })
                 }
             }
-            item {
-                if (wide && inline.isNotEmpty()) {
-                    Row(section, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Column(Modifier.weight(1f)) { inline.forEach { cards(it) } }
-                        Column(Modifier.weight(1f)) { more() }
-                    }
-                } else Column(section) { inline.forEach { cards(it) }; more() }
+        }
+    }
+    fun LazyListScope.categories(dual: Boolean) {
+        if (page == null || nested.isEmpty()) return
+        item("groups") { Section("分组设置") }
+        if (dual) item("overview") {
+            Card(Modifier.padding(bottom = 6.dp)) {
+                ArrowPreference(title = "常用设置", onClick = { select(null) },
+                    modifier = Modifier.semantics { this.selected = !detail })
+            }
+        }
+        itemsIndexed(nested, key = { _, name -> "group:$name" }) { _, name ->
+            val active = dual && name == selected
+            Card(Modifier.padding(bottom = 6.dp)) {
+                val count = groups.getValue(name).count { it.type != "note" }
+                ArrowPreference(title = name, modifier = Modifier.semantics { this.selected = active },
+                    endActions = {
+                        Text(if (active) "当前" else "$count 项", color = if (active) MiuixTheme.colorScheme.primary
+                            else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    }, onClick = { select(name) })
             }
         }
     }
+    fun LazyListScope.results() {
+        if (page == null) return
+        if (filtered.isEmpty()) item { Section("没有匹配的设置") }
+        // Long, device-dependent feature lists must remain lazy even in a single group.
+        itemsIndexed(filtered, key = { _, row -> "row:${row.key}" }) { index, row ->
+            Column(Modifier.padding(bottom = 6.dp)) {
+                if (selected == null && filtered.getOrNull(index - 1)?.group != row.group) Section(row.group)
+                Card { draw(row) }
+            }
+        }
+    }
+    val detailTitle = selected ?: "搜索结果"
+    val single = if (detail) DashboardPage(detailTitle, detailList) { message(); results() }
+    else DashboardPage(module.label, mainList) {
+        status(); common(); categories(false); more()
+    }
+    // These two menus have a different item order. Keep independent anchors, while sharing
+    // a single detailList between layouts so a selected result stays put across a fold.
+    val start = DashboardPage(module.label, categoryList) { status(); categories(true) }
+    val end = if (detail) DashboardPage(detailTitle, detailList) { results() }
+    else DashboardPage("常用设置", overview) { common(); more() }
+    val searchBox: (@Composable () -> Unit)? = if ((page?.rows?.size ?: 0) > 20 || search.isNotEmpty()) {
+        { SearchField(query, ::searchFor) }
+    } else null
+    Dashboard(single, start, end, model.busy, { model.load(pkg) }, { showGuide = true }, goBack, searchBox)
     Guide(showGuide, "使用说明", "${module.label} · v${module.version}\n$pkg\n\n${page?.guide.orEmpty()}") {
         showGuide = false
     }
@@ -147,8 +208,20 @@ internal fun ModulePanel(
     LaunchedEffect(model.savedKey, editing) {
         if (editing != null && model.savedKey == editing) editing = null
     }
-    if (field != null && field.enabled && (field.type == "text" || field.type == "reset")) {
-        Editor(field, model.busy, error, dismiss = { editing = null }) { value -> change(field, value) }
+    if (field != null && field.enabled && (field.type == "text" || field.type == "reset" || field.type == "choice")) {
+        if (field.type == "choice") {
+            SettingsDialog(field.title, { editing = null }) {
+                if (error != null) Text(error)
+                Column {
+                    field.options.forEach { (key, label) ->
+                        RadioButtonPreference(title = label, selected = field.value == key,
+                            enabled = !model.busy && error == null, onClick = {
+                                if (key == field.value) editing = null else change(field, key)
+                            })
+                    }
+                }
+            }
+        } else Editor(field, model.busy, error, dismiss = { editing = null }) { value -> change(field, value) }
     }
 }
 
@@ -168,31 +241,39 @@ private fun Field(row: Setting, ready: Boolean, change: (String) -> Unit, edit: 
                     if (enabled) onClick { change((!checked).toString()); true } else disabled()
                 }, onCheckedChange = { change(it.toString()) })
         }
-        "choice" -> WindowDropdownPreference(title = row.title, summary = summary, enabled = enabled,
-            items = row.options.map { it.second }, selectedIndex = row.options.indexOfFirst { it.first == row.value },
-            onSelectedIndexChange = { change(row.options[it].first) })
+        "choice" -> ArrowPreference(title = row.title, enabled = enabled, onClick = edit,
+            summary = listOfNotNull(row.options.first { it.first == row.value }.second, summary).joinToString(" · "))
         "note" -> BasicComponent(title = row.title, summary = summary)
         "text", "reset" -> ArrowPreference(title = row.title, summary = summary, enabled = enabled, onClick = edit)
     }
 }
 
 @Composable
-private fun SearchField(query: String, change: (String) -> Unit) {
+private fun rememberInputFocus(): Modifier {
+    val requester = remember { FocusRequester() }
+    var focused by rememberSaveable { mutableStateOf(false) }
+    val restore = remember { focused }
+    LaunchedEffect(Unit) { if (restore) requester.requestFocus() }
+    return Modifier.focusRequester(requester).onFocusChanged { focused = it.isFocused }
+}
+
+@Composable
+private fun SearchField(query: TextFieldValue, change: (TextFieldValue) -> Unit) {
     val colors = MiuixTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(MiuixIcons.Basic.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
-        BasicTextField(value = query, onValueChange = { change(it.take(80)) }, singleLine = true,
+        BasicTextField(value = query, onValueChange = { change(it.copy(text = it.text.take(80))) }, singleLine = true,
             textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "搜索设置" },
+            modifier = Modifier.weight(1f).then(rememberInputFocus()).semantics { contentDescription = "搜索设置" },
             decorationBox = { input ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text("搜索设置", color = colors.onSurfaceVariantSummary)
+                    if (query.text.isEmpty()) Text("搜索设置", color = colors.onSurfaceVariantSummary)
                     input()
                 }
             })
-        if (query.isNotEmpty()) IconButton(onClick = { change("") }, modifier = Modifier.size(48.dp)) {
+        if (query.text.isNotEmpty()) IconButton(onClick = { change(TextFieldValue()) }, modifier = Modifier.size(48.dp)) {
             Icon(MiuixIcons.Basic.Close, "清空搜索", Modifier.size(18.dp))
         }
     }
@@ -201,27 +282,28 @@ private fun SearchField(query: String, change: (String) -> Unit) {
 @Composable
 private fun Editor(row: Setting, busy: Boolean, error: String?, dismiss: () -> Unit, submit: (String) -> Unit) {
     val reset = row.type == "reset"
-    var draft by rememberSaveable(row.key) { mutableStateOf(row.value) }
-    WindowDialog(show = true, title = row.title,
-        summary = error ?: if (reset) "将恢复此项的默认设置，是否继续？" else row.summary,
-        onDismissRequest = dismiss) {
+    var draft by rememberSaveable(row.key, stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(row.value)) }
+    // A configuration-triggered provider refresh must not disable a focused input or hide its IME.
+    var submitting by rememberSaveable(row.key) { mutableStateOf(false) }
+    LaunchedEffect(busy) { if (!busy) submitting = false }
+    SettingsDialog(row.title, dismiss) {
         val colors = MiuixTheme.colorScheme
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (!reset) {
-                BasicTextField(value = draft, onValueChange = { draft = it.take(row.limit) }, enabled = !busy,
-                    minLines = 3, maxLines = 6, cursorBrush = SolidColor(colors.primary),
-                    textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
-                    modifier = Modifier.fillMaxWidth().background(colors.background, RoundedCornerShape(14.dp))
-                        .padding(14.dp).semantics { contentDescription = row.title })
-                Text("${draft.length} / ${row.limit}", style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary)
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                TextButton("取消", dismiss, Modifier.weight(1f), minHeight = 48.dp)
-                TextButton(if (reset) "恢复" else "保存", { submit(if (reset) "reset" else draft) },
-                    Modifier.weight(1f), enabled = !busy && (!reset || error == null), minHeight = 48.dp,
-                    colors = ButtonDefaults.textButtonColorsPrimary())
-            }
+        val summary = error ?: if (reset) "将恢复此项的默认设置，是否继续？" else row.summary
+        if (summary.isNotBlank()) Text(summary, style = MiuixTheme.textStyles.body1)
+        if (!reset) {
+            BasicTextField(value = draft, onValueChange = { draft = it.copy(text = it.text.take(row.limit)) }, enabled = !submitting,
+                minLines = 3, maxLines = 6, cursorBrush = SolidColor(colors.primary),
+                textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
+                modifier = Modifier.fillMaxWidth().then(rememberInputFocus()).background(colors.background, RoundedCornerShape(14.dp))
+                    .padding(14.dp).semantics { contentDescription = row.title })
+            Text("${draft.text.length} / ${row.limit}", style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TextButton("取消", dismiss, Modifier.weight(1f), minHeight = 48.dp)
+            TextButton(if (reset) "恢复" else "保存", { submitting = true; submit(if (reset) "reset" else draft.text) },
+                Modifier.weight(1f), enabled = !busy && (!reset || error == null), minHeight = 48.dp,
+                colors = ButtonDefaults.textButtonColorsPrimary())
         }
     }
 }

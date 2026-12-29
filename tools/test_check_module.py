@@ -53,6 +53,9 @@ class SettingsManifestTest(unittest.TestCase):
     E: activity
       A: android:name="com.redstar.settings.ModuleActivity"
       A: android:exported=true
+      A: android:configChanges=0x00000070
+      A: android:windowSoftInputMode=0x00000010
+      A: android:resizeableActivity=true
       E: intent-filter
         E: action
           A: android:name="android.intent.action.MAIN"
@@ -93,6 +96,8 @@ class SettingsManifestTest(unittest.TestCase):
     def test_require_distinct_trust_boundaries_and_routes(self):
         check_manifest(self.tree)
         for token, invalid in [(b'exported=false', b'exported=true'), (b'path=', b'pathPrefix='),
+                               (b'resizeableActivity=true', b'resizeableActivity=false'),
+                               (b'0x00000070', b'0x000000f0'), (b'0x00000010', b'0x00000030'),
                                (b'/settings', b'/'), (b'value=1', b'value="1"'), (b'LAUNCHER', b'DEFAULT'),
                                (b'com.netease.cloudmusic', b'com.redstar.redefinencm.music')]:
             with self.subTest(token=token), self.assertRaises(SystemExit):

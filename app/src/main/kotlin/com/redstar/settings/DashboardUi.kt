@@ -3,20 +3,22 @@ package com.redstar.settings
 
 import android.graphics.Bitmap
 import android.view.Window
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -28,14 +30,23 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.redstar.adaptive.WindowHinge
+import com.redstar.adaptive.windowHinges
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.ArrowRight
@@ -45,7 +56,9 @@ import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.overScrollVertical
-import top.yukonga.miuix.kmp.window.WindowBottomSheet
+import kotlin.math.roundToInt
+
+private val LocalHinge = compositionLocalOf<WindowHinge?> { null }
 
 @Composable
 internal fun DashboardTheme(window: Window, theme: String?, content: @Composable () -> Unit) {
@@ -72,27 +85,88 @@ internal fun DashboardTheme(window: Window, theme: String?, content: @Composable
             onSurfaceVariantActions = Color(0xFF737680),
         )
     }
-    MiuixTheme(colors = colors, content = content)
+    val activity = LocalActivity.current
+    val hinge = if (activity == null) null else remember(activity) { windowHinges(activity) }
+        .collectAsStateWithLifecycle(initialValue = null).value
+    CompositionLocalProvider(LocalHinge provides hinge) { MiuixTheme(colors = colors, content = content) }
+}
+
+/** Coordinates are physical pixels relative to the safe drawing area, not the display. */
+internal data class DashboardFold(val start: Int, val end: Int, val vertical: Boolean)
+internal data class DashboardPanes(val first: IntRect, val second: IntRect? = null)
+
+internal fun dashboardPanes(
+    width: Int, height: Int, density: Float, fontScale: Float, landscape: Boolean,
+    fold: DashboardFold?, split: Boolean = true,
+): DashboardPanes {
+    val full = IntRect(0, 0, width, height)
+    val scale = fontScale.coerceIn(1f, 1.6f)
+    fun dp(value: Int) = (density * value).roundToInt()
+    val minWidth = (dp(if (landscape) 260 else 300) * scale).roundToInt()
+    if (fold != null) {
+        val extent = if (fold.vertical) width else height
+        if (fold.start <= fold.end && fold.end > 0 && fold.start < extent) {
+            // Separating folds can be zero pixels wide. Keep touch targets away from the crease.
+            val before = (fold.start - dp(8)).coerceAtLeast(0)
+            val after = (fold.end + dp(8)).coerceAtMost(extent)
+            val first = if (fold.vertical) full.copy(right = before) else full.copy(bottom = before)
+            val second = if (fold.vertical) full.copy(left = after) else full.copy(top = after)
+            val minimum = if (fold.vertical) minWidth else (dp(164) * scale).roundToInt()
+            if (split && minOf(before, extent - after) >= minimum) return DashboardPanes(first, second)
+            // An IME may cover most of a tabletop's lower pane. Keep the active page usable.
+            return DashboardPanes(if (before >= extent - after) first else second)
+        }
+    }
+    if (!split || width < minWidth * 2) return DashboardPanes(full)
+    val margin = ((width - dp(1200)) / 2).coerceAtLeast(0)
+    val boundary = margin + ((width - margin * 2) * 0.45f).roundToInt().coerceAtLeast(minWidth)
+    return DashboardPanes(full.copy(left = margin, right = boundary), full.copy(left = boundary, right = width - margin))
+}
+
+/** Safe drawing consumes the union of system bars, cutouts, caption and IME exactly once. */
+@Composable
+private fun DashboardViewport(split: Boolean, content: @Composable BoxScope.(DashboardPanes) -> Unit) {
+    val safe = WindowInsets.safeDrawing
+    val direction = LocalLayoutDirection.current
+    val window = LocalWindowInfo.current.containerSize
+    val hinge = LocalHinge.current
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(safe), contentAlignment = AbsoluteAlignment.TopLeft) {
+        val density = LocalDensity.current
+        val left = safe.getLeft(density, direction)
+        val top = safe.getTop(density)
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val fold = hinge?.run {
+            // A rotation may deliver the previous bounds one frame before the new posture.
+            when {
+                vertical && bounds.top <= top && bounds.bottom >= top + height ->
+                    DashboardFold(bounds.left - left, bounds.right - left, true)
+                !vertical && bounds.left <= left && bounds.right >= left + width ->
+                    DashboardFold(bounds.top - top, bounds.bottom - top, false)
+                else -> null
+            }
+        }
+        val panes = dashboardPanes(width, height, density.density, density.fontScale,
+            window.width > window.height, fold, split)
+        if (panes.second != null && direction == LayoutDirection.Rtl && panes.second.left > 0) {
+            content(DashboardPanes(panes.second, panes.first))
+        } else content(panes)
+    }
 }
 
 @Composable
+private fun IntRect.placement() = with(LocalDensity.current) {
+    Modifier.absoluteOffset { topLeft }.size(width.toDp(), height.toDp())
+}
+
+internal class DashboardPage(val title: String, val list: LazyListState, val content: LazyListScope.() -> Unit)
+
+@Composable
 internal fun Dashboard(
-    title: String, refreshing: Boolean, refresh: () -> Unit, guide: () -> Unit,
-    back: (() -> Unit)? = null, list: LazyListState = rememberLazyListState(),
-    content: LazyListScope.(wide: Boolean, section: Modifier) -> Unit,
+    single: DashboardPage, start: DashboardPage, end: DashboardPage,
+    refreshing: Boolean, refresh: () -> Unit, guide: () -> Unit,
+    back: (() -> Unit)? = null, search: (@Composable () -> Unit)? = null,
 ) {
-    val behavior = MiuixScrollBehavior()
-    val window = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
-    val compact = with(density) { window.height.toDp() < 480.dp || fontScale > 1.5f }
-    val wide = with(density) { window.width.toDp() >= 720.dp && fontScale < 1.3f }
-    val section = Modifier.widthIn(max = if (wide) 1024.dp else 600.dp).fillMaxWidth()
-        .padding(horizontal = if (wide) 24.dp else 12.dp)
-    val navigation: @Composable () -> Unit = {
-        if (back != null) IconButton(onClick = back, modifier = Modifier.size(48.dp)) {
-            Icon(MiuixIcons.Basic.ArrowRight, "返回", Modifier.size(15.dp, 23.dp).rotate(180f))
-        }
-    }
     val actions = @Composable {
         val angle by animateFloatAsState(if (refreshing) 360f else 0f, tween(if (refreshing) 350 else 0))
         IconButton(onClick = refresh, modifier = Modifier.size(48.dp), enabled = !refreshing) {
@@ -100,24 +174,62 @@ internal fun Dashboard(
         }
         IconButton(onClick = guide, modifier = Modifier.size(48.dp)) { HeaderGlyph(false) }
     }
-    Scaffold(topBar = {
-        if (compact) {
-            // Only the fixed single-line bar has a font cap. Keep full scaling in the scrollable page.
-            CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
-                SmallTopAppBar(title = title, scrollBehavior = behavior, navigationIcon = navigation, actions = { actions() })
+    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
+        DashboardViewport(split = true) { panes ->
+            val dual = panes.second != null
+            DashboardPane(panes.first, if (dual) start else single, dual, back, search, if (dual) null else actions)
+            if (panes.second != null) DashboardPane(panes.second, end, true, null, null, actions)
+        }
+    }
+}
+
+@Composable
+private fun DashboardPane(
+    bounds: IntRect, page: DashboardPage, dual: Boolean, back: (() -> Unit)?,
+    search: (@Composable () -> Unit)?, actions: (@Composable () -> Unit)?,
+) {
+    val density = LocalDensity.current
+    val height = with(density) { bounds.height.toDp() }
+    val compact = dual || height < 480.dp || density.fontScale > 1.5f
+    // In tiny freeform windows and above a landscape IME, let the toolbar scroll away
+    // instead of eating the entire list viewport. Keep the active text field in place.
+    val scrollHeader = height < (if (search == null) 116.dp else 172.dp)
+    val hideHeader = scrollHeader && WindowInsets.ime.getBottom(density) > 0
+    val behavior = MiuixScrollBehavior()
+    val navigation = @Composable {
+        if (back != null) IconButton(onClick = back, modifier = Modifier.size(48.dp)) {
+            Icon(MiuixIcons.Basic.ArrowRight, "返回", Modifier.size(15.dp, 23.dp).rotate(180f))
+        }
+    }
+    Column(bounds.placement(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!scrollHeader) {
+            if (compact) {
+                // Only cap the fixed single-line bar; all settings respect the user's font scale.
+                CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale.coerceAtMost(1.2f))) {
+                    SmallTopAppBar(title = page.title, scrollBehavior = behavior, defaultWindowInsetsPadding = false,
+                        navigationIcon = navigation, actions = { actions?.invoke() })
+                }
+            } else TopAppBar(title = page.title, scrollBehavior = behavior, defaultWindowInsetsPadding = false,
+                navigationIcon = navigation, actions = { actions?.invoke() })
+        }
+        if (search != null) {
+            // Do not move the editor between a lazy item and the header on IME resize: that
+            // would dispose its focus target mid-input. Always leave space for scrolling.
+            Card(Modifier.widthIn(max = 600.dp).fillMaxWidth().heightIn(max = (height - 24.dp).coerceAtLeast(48.dp))
+                .padding(horizontal = 12.dp)) { search() }
+        }
+        LazyColumn(modifier = Modifier.weight(1f).widthIn(max = 600.dp).fillMaxWidth()
+            .overScrollVertical().then(if (scrollHeader) Modifier else Modifier.nestedScroll(behavior.nestedScrollConnection)),
+            state = page.list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 24.dp),
+            overscrollEffect = null) {
+            if (scrollHeader && !hideHeader) item("toolbar") {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    navigation()
+                    Text(page.title, Modifier.weight(1f).semantics { heading() }, style = MiuixTheme.textStyles.title2)
+                    actions?.invoke()
+                }
             }
-        } else TopAppBar(title = title, scrollBehavior = behavior,
-            navigationIcon = navigation, actions = { actions() })
-    }) { insets ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().overScrollVertical().nestedScroll(behavior.nestedScrollConnection)
-                .consumeWindowInsets(insets).imePadding(),
-            state = list, contentPadding = insets, horizontalAlignment = Alignment.CenterHorizontally,
-            overscrollEffect = null,
-        ) {
-            item { Spacer(Modifier.height(8.dp)) }
-            content(wide, section)
-            item { Spacer(Modifier.height(24.dp)) }
+            page.content(this)
         }
     }
 }
@@ -185,13 +297,33 @@ internal fun Section(title: String, first: Boolean = false) {
 
 @Composable
 internal fun Guide(show: Boolean, title: String, text: String, dismiss: () -> Unit) {
-    WindowBottomSheet(show = show, title = title, backgroundColor = MiuixTheme.colorScheme.surface,
-        onDismissRequest = dismiss, endAction = {
-            IconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) {
-                Icon(MiuixIcons.Basic.Close, "关闭$title", Modifier.size(22.dp))
+    if (show) SettingsDialog(title, dismiss) { Text(text, style = MiuixTheme.textStyles.body1) }
+}
+
+/** A platform modal with one scroll range including its title, body and actions. */
+@Composable
+internal fun SettingsDialog(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = dismiss, properties = DialogProperties(
+        usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+    )) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
+            DashboardViewport(split = false) { panes ->
+                Box(panes.first.placement().padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Card(Modifier.widthIn(max = 520.dp).fillMaxWidth().pointerInput(Unit) { detectTapGestures {} }) {
+                        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, Modifier.weight(1f).semantics { heading() }, style = MiuixTheme.textStyles.title2)
+                                IconButton(onClick = dismiss, modifier = Modifier.size(48.dp)) {
+                                    Icon(MiuixIcons.Basic.Close, "关闭$title", Modifier.size(22.dp))
+                                }
+                            }
+                            content()
+                        }
+                    }
+                }
             }
-        }) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().verticalScroll(rememberScrollState())
-            .padding(bottom = 20.dp)) { Text(text, style = MiuixTheme.textStyles.body1) }
+        }
     }
 }
