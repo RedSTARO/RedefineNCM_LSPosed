@@ -3,6 +3,7 @@ package com.redstar.redefinencm
 import android.app.Activity
 import android.os.Looper
 import com.netease.cloudmusic.meta.MusicInfo
+import com.netease.cloudmusic.module.player.redux.meta.PlayerPageState
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,7 +17,7 @@ import org.robolectric.annotation.Config
 class PlayerStoreTest {
     class Player : Activity() {
         val currentMusic = MusicInfo()
-        val page = HostPlayerButtonsTest.Page()
+        @JvmField val page = PlayerPageState()
         fun e0() = page
     }
 

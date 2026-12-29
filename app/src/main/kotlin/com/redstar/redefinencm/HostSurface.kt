@@ -257,7 +257,7 @@ internal class HostSurface(
     private fun readButtons(): PageButtons? {
         val item = track ?: return null
         val controller = if (sessionSeen) item.selection else emptyController ?: return null
-        return buttons.read(item, controller)
+        return buttons.read(item, controller, lyrics = expanded)
     }
 
     private fun refreshButtons() {
@@ -494,9 +494,11 @@ internal class HostSurface(
     }
 
     private fun full(show: Boolean) {
-        if (show != expanded) checking?.cancel()
+        if (show == expanded) return
+        checking?.cancel()
         expanded = show
         route.expanded = show
+        refreshButtons()
     }
 
     private fun original() = guarded {

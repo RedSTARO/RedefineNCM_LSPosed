@@ -1,7 +1,12 @@
 package com.redstar.redefinencm
 
 import android.app.Activity
+import android.os.Bundle
+import android.view.View
+import android.widget.ImageView
 import com.netease.cloudmusic.meta.MusicInfo
+import com.netease.cloudmusic.module.player.redux.meta.PlayerPageState
+import com.netease.cloudmusic.ui.component.PlayerStarComponent
 import com.redstar.redefinencm.playback.ClockAnchor
 import com.redstar.redefinencm.playback.Media
 import com.redstar.redefinencm.playback.Sample
@@ -11,6 +16,8 @@ import com.redstar.redefinencm.playback.Transport
 import mi0.m1
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -19,75 +26,103 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * Regression coverage for the 9.6.48 player-page adaptation that HostPlayerButtonsTest does
- * not exercise: the like and mode entries must dispatch exactly once through a confirmed host
- * method, the lyric heart must bind the lyric source constant, and a missing entry or a
- * throwing entry must report failure instead of a silent no-op or a replayed dispatch.
- *
- * The host bindings mirror the confirmed entries: 9.6.43 tf(mi0.m1)/P3/wf and
- * 9.6.48 Ue(ai0.k1)/v3/Xe with no P3. The like animation lock stays a public getter here;
- * the field shape is covered by the existing StarOnly fixture.
- */
+/** The enum and page accessor move across builds. The native listener factory stays typed. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
 class HostPlayerCompatibilityTest {
     @Before fun hostIds() = applyHostIdFixtures()
 
-    class Music(var musicId: Long = 53L, var matchedMusicId: Long = 0L)
-    class Operator(var isStar: Boolean = false, var hideLikeAndCountView: Boolean = false)
-    class Control(var playMode: Int = 1)
-    class Component(var isLikeAnimFinished: Boolean = true)
-
-    class Page {
-        val musicInfoState = Music()
-        val playerOperatorState = Operator()
-        val playerControlState = Control()
-    }
-
     /** Shared host surface: page state, current song, network gate and the queue entry. */
-    open class CompatHost : Activity() {
+    open class SongHost : Activity() {
         val calls = mutableListOf<String>()
-        val song = MusicInfo()
-        var currentMusic: MusicInfo? = song
-        val page = Page()
+        val currentMusic = MusicInfo()
+        @JvmField val page = PlayerPageState()
         var isNetworkActive = true
-        fun k0(): Page = page
         fun showPlayerListDialog() { calls += "queue" }
     }
 
-    /** 9.6.43 keeps the like animation lock in a public getter; later builds keep a field. */
-    open class LockedHost : CompatHost() {
-        val component = Component()
-        fun og(): Component = component
+    open class CompatHost : SongHost() {
+        fun k0() = page
     }
 
-    // ---- like entry fixtures ----
+    open class HeartHost : SongHost() {
+        private lateinit var star: PlayerStarComponent
+        val targets = mutableListOf<View>()
+        val factories = mutableListOf<String>()
+        override fun onCreate(savedInstanceState: Bundle?) {
+            super.onCreate(savedInstanceState)
+            val button = ImageView(this).apply { setOnClickListener { calls += "direct" } }
+            star = PlayerStarComponent(button)
+            setContentView(button)
+        }
 
-    /** All three entries coexist; the legacy toggle must win and nothing else may fire. */
-    class AllFavoriteHost : LockedHost() {
-        protected fun tf(source: m1) { calls += "star:${source.name}" }
+        // Neither zero-argument method may be invoked when looking up the live component.
+        fun makeStar(): PlayerStarComponent { calls += "factory"; return star }
+        fun readStar(): PlayerStarComponent { calls += "getter"; return star }
+        fun heart() = star.likeBtn
+        protected fun listener(source: Enum<*>): View.OnClickListener {
+            factories += source.name
+            return View.OnClickListener {
+                targets += it
+                calls += "star:${source.name}"
+            }
+        }
+    }
+
+    class LegacyHeart : HeartHost() {
+        fun k0() = page
+        fun getLikeBtnClickListener(source: m1) = listener(source)
+    }
+
+    class ModernHeart : HeartHost() {
+        fun e0() = page
+        fun getLikeBtnClickListener(source: ai0.k1) = listener(source)
+    }
+
+    // A further rename, including enum package and order, must not require a name table.
+    enum class Source { Lyric, Other, Vinyl }
+    class RenamedHeart : HeartHost() {
+        fun renamed() = page
+        fun k0(): Any { calls += "wrong page"; return page }
+        fun getLikeBtnClickListener(source: Source) = listener(source)
+    }
+
+    // These old methods are traps: none may be used as a fallback, even after an exception.
+    open class DecoyHost : HeartHost() {
+        fun k0() = page
+        protected fun tf(source: m1) { calls += "tf:${source.name}" }
         fun Ue(source: ai0.k1) { calls += "ue:${source.name}" }
         fun setStar(star: Boolean) { calls += "setStar:$star" }
     }
 
-    /** Later build: the source enum entry is gone and the single click enters Ue. */
-    class ClickFavoriteHost : LockedHost() {
-        protected fun Ue(source: ai0.k1) { calls += "ue:${source.name}" }
+    class FactoryHost : DecoyHost() {
+        var missing = false
+        var failFactory = false
+        var failClick = false
+        fun getLikeBtnClickListener(source: m1): View.OnClickListener? {
+            val handler = listener(source)
+            if (missing) return null
+            if (failFactory) error("factory failed")
+            return View.OnClickListener {
+                handler.onClick(it)
+                if (failClick) error("submitted then threw")
+            }
+        }
     }
 
-    class FailingFavoriteHost : LockedHost() {
-        protected fun Ue(source: ai0.k1) { calls += "ue:${source.name}"; error("dispatch failed") }
-        fun setStar(star: Boolean) { calls += "setStar:$star" }
+    class NoEntryHost : HeartHost() { fun k0() = page }
+    enum class WrongSource { Vinyl, Other }
+    class WrongSourceHost : DecoyHost() {
+        fun getLikeBtnClickListener(source: WrongSource) = listener(source)
     }
-
-    /** setStar only: it refreshes the Redux state and the view, not a business entry. */
-    class SetStarOnlyHost : LockedHost() {
-        fun setStar(star: Boolean) { calls += "setStar:$star" }
+    class AmbiguousHeart : DecoyHost() {
+        private val otherStar: PlayerStarComponent? = null
+        fun getLikeBtnClickListener(source: m1) = listener(source)
     }
-
-    /** Lock present but every dispatch entry renamed away. */
-    class NoEntryHost : LockedHost()
+    class AmbiguousPage : DecoyHost() {
+        fun e0(): PlayerPageState { calls += "other page"; return page }
+        fun getLikeBtnClickListener(source: m1) = listener(source)
+    }
 
     // ---- mode entry fixtures ----
 
@@ -106,7 +141,7 @@ class HostPlayerCompatibilityTest {
 
     class ModernShuffleHost : Activity() {
         val currentMusic = MusicInfo()
-        val page = Page()
+        @JvmField val page = PlayerPageState()
         val supportFragmentManager = Any()
         val settings = mutableListOf<lz0.b>()
         var failRoute = false
@@ -132,61 +167,66 @@ class HostPlayerCompatibilityTest {
     private val item = TrackSnapshot(key, Sample(Media("53", "测试", "艺人", 65_000L, songId = 53L),
         null, ClockAnchor(12_000L, null, 0f, Transport.PAUSED), emptySet()))
 
-    @Test fun likeWithoutAnyDispatchEntryIsNotReadyAndRequestRefuses() {
-        val owner = Robolectric.buildActivity(NoEntryHost::class.java).setup()
-        try {
-            val api = HostPlayerButtons(owner.get())
+    private fun <T : HeartHost> withHeart(type: Class<T>, test: (T, HostPlayerButtons) -> Unit) {
+        val owner = Robolectric.buildActivity(type).setup()
+        try { test(owner.get(), HostPlayerButtons(owner.get())) }
+        finally { owner.pause().stop().destroy() }
+    }
+
+    @Test fun missingOrAmbiguousHeartNeverFallsBackToOldCommandsOrViewUpdates() {
+        for (type in listOf(NoEntryHost::class.java, DecoyHost::class.java, WrongSourceHost::class.java,
+            AmbiguousHeart::class.java)) withHeart(type) { host, api ->
             val buttons = checkNotNull(api.read(item))
-            assertFalse(buttons.canFavorite)
+            assertTrue(buttons.canOpenQueue)
+            assertFalse(type.simpleName, buttons.canFavorite)
             assertFalse(api.request(item, buttons, PageAction.FAVORITE, false))
-            assertTrue(owner.get().calls.isEmpty())
-        } finally { owner.pause().stop().destroy() }
+            assertTrue(host.factories.isEmpty())
+            assertTrue(host.calls.isEmpty())
+        }
     }
 
-    @Test fun likePrefersTheLegacyToggleAndNeverDoubleDispatches() {
-        val owner = Robolectric.buildActivity(AllFavoriteHost::class.java).setup()
-        try {
-            val api = HostPlayerButtons(owner.get())
-            val buttons = checkNotNull(api.read(item))
-            assertTrue(buttons.canFavorite)
-            assertTrue(api.request(item, buttons, PageAction.FAVORITE, false))
-            assertEquals(listOf("star:Vinyl"), owner.get().calls)
-        } finally { owner.pause().stop().destroy() }
+    @Test fun twoTypedPageAccessorsAreNotGuessedFromTheirNames() {
+        withHeart(AmbiguousPage::class.java) { host, api ->
+            assertNull(api.read(item))
+            assertTrue(host.calls.isEmpty())
+        }
     }
 
-    @Test fun lyricHeartBindsTheLyricSourceAndCoverHeartBindsTheCoverSource() {
-        val owner = Robolectric.buildActivity(ClickFavoriteHost::class.java).setup()
-        try {
-            val api = HostPlayerButtons(owner.get())
+    @Test fun allBuildsDispatchOnceWithTheNamedSourceAndTheLiveCoverButton() {
+        for (type in listOf(LegacyHeart::class.java, ModernHeart::class.java, RenamedHeart::class.java,
+            FactoryHost::class.java)) withHeart(type) { host, api ->
             val cover = checkNotNull(api.read(item))
+            assertTrue(type.simpleName, cover.canFavorite)
+            assertTrue(host.factories.isEmpty())
             assertTrue(api.request(item, cover, PageAction.FAVORITE, false))
-            val lyric = checkNotNull(api.read(item))
+            val lyric = checkNotNull(api.read(item, lyrics = true))
             assertTrue(api.request(item, lyric, PageAction.FAVORITE, true))
-            assertEquals(listOf("ue:a", "ue:b"), owner.get().calls)
-        } finally { owner.pause().stop().destroy() }
+            assertEquals(listOf("Vinyl", "Lyric"), host.factories)
+            assertEquals(listOf("star:Vinyl", "star:Lyric"), host.calls)
+            assertEquals(2, host.targets.size)
+            host.targets.forEach { assertSame(host.heart(), it) }
+            assertEquals(false, api.read(item)?.favorite)
+        }
     }
 
-    @Test fun throwingFavoriteIsNotRetriedAsAStoreUpdate() {
-        val owner = Robolectric.buildActivity(FailingFavoriteHost::class.java).setup()
-        try {
-            val api = HostPlayerButtons(owner.get())
-            val buttons = checkNotNull(api.read(item))
-            assertFalse(api.request(item, buttons, PageAction.FAVORITE, false))
-            assertEquals(listOf("ue:a"), owner.get().calls)
-        } finally { owner.pause().stop().destroy() }
-    }
-
-    @Test fun setStarOnlyHostIsNotReadyBecauseItIsNotABusinessEntry() {
-        val owner = Robolectric.buildActivity(SetStarOnlyHost::class.java).setup()
-        try {
-            val api = HostPlayerButtons(owner.get())
-            val buttons = checkNotNull(api.read(item))
-            // setStar refreshes the Redux state and the view only; without tf or Ue the
-            // heart must stay disabled instead of reporting a false success.
-            assertFalse(buttons.canFavorite)
-            assertFalse(api.request(item, buttons, PageAction.FAVORITE, false))
-            assertTrue(owner.get().calls.isEmpty())
-        } finally { owner.pause().stop().destroy() }
+    @Test fun nullFactoryResultAndExceptionsNeverReplayAsAnotherClickOrSetStar() {
+        withHeart(FactoryHost::class.java) { host, api ->
+            val buttons = checkNotNull(api.read(item, lyrics = true))
+            assertTrue(buttons.canFavorite)
+            fun click() = api.request(item, buttons, PageAction.FAVORITE, true)
+            host.missing = true
+            assertFalse(click())
+            host.missing = false
+            host.failFactory = true
+            assertFalse(click())
+            assertTrue(host.calls.isEmpty())
+            host.failFactory = false
+            host.failClick = true
+            assertFalse(click())
+            assertEquals(listOf("Lyric", "Lyric", "Lyric"), host.factories)
+            assertEquals(listOf("star:Lyric"), host.calls)
+            assertSame(host.heart(), host.targets.single())
+        }
     }
 
     @Test fun modeCycleDispatchesOnceWhenBothOldAndNewEntriesExist() {

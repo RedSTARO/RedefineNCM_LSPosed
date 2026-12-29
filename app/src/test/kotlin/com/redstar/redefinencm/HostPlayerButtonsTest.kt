@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.RelativeLayout
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
@@ -15,7 +16,10 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
 import com.leejlredstar.redefinencm.kmp.ui.component.playModeIcon
 import com.netease.cloudmusic.meta.MusicInfo
-import com.netease.cloudmusic.utils.lw
+import com.netease.cloudmusic.module.player.redux.meta.PlayerPageState
+import com.netease.cloudmusic.ui.component.LyricCommentComponent
+import com.netease.cloudmusic.ui.component.PlayerCommentComponent
+import com.netease.cloudmusic.ui.component.PlayerStarComponent
 import com.redstar.redefinencm.lyrics.LyricsRepository
 import com.redstar.redefinencm.playback.ClockAnchor
 import com.redstar.redefinencm.playback.Media
@@ -38,41 +42,24 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** The fixture deliberately contains NO native buttons, click listeners or transport commands.
- * Only the 9.6.43 business methods can record a call. No real account or network is involved. */
+/** Real attached controls stay under the invisible player root. The host owns their listeners. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN-w390dp-h844dp-port-mdpi")
 class HostPlayerButtonsTest {
     @Before fun hostIds() {
         applyHostIdFixtures()
-    }
-
-    class Music(var musicId: Long = 53L, var matchedMusicId: Long = 0L)
-    class Operator(var isStar: Boolean = false, var hideLikeAndCountView: Boolean = false)
-    class Control(var playMode: Int = 1)
-    class Component(var isLikeAnimFinished: Boolean = true)
-    class Star(var isLikeAnimFinished: Boolean = true)
-
-    /** Later builds keep the component lock as a field and dispatch the like through Ue. */
-    open class StarOnly : Base() {
-        val star = Star()
-        fun Ue(source: ai0.k1) { calls += "star:click" }
-    }
-
-    class Page {
-        val musicInfoState = Music()
-        val playerOperatorState = Operator()
-        val playerControlState = Control()
+        activity.bind(root)
+        activity.setContentView(root)
     }
 
     open class HostBase : Activity() {
         val calls = mutableListOf<String>()
         val song = MusicInfo()
         var currentMusic: MusicInfo? = song
-        val page = Page()
+        @JvmField val page = PlayerPageState()
         var unavailable = false
         var isNetworkActive = true
-        fun k0(): Page = if (unavailable) error("state not ready") else page
+        fun k0(): PlayerPageState = if (unavailable) error("state not ready") else page
         fun showPlayerListDialog() { calls += "queue" }
     }
 
@@ -90,12 +77,38 @@ class HostPlayerButtonsTest {
         fun tb() { calls += "toggle" }
         fun c6() { calls += "previous" }
         fun o3() { calls += "next" }
-        private var q1: Any? = null
-        val component = Component()
-        fun installCommentClickAnalytics() { q1 = Any() }
-        fun og() = component
-        protected fun tf(source: m1) { calls += "star:${source.name}" }
-        fun Zj(lyrics: Boolean) { calls += "comments:$lyrics" }
+        lateinit var component: PlayerStarComponent
+        lateinit var comments: PlayerCommentComponent
+        lateinit var lyricComments: LyricCommentComponent
+        lateinit var lyricButton: ImageView
+        val heartTargets = mutableListOf<View>()
+        val commentTargets = mutableListOf<View>()
+        val analytics = mutableListOf<Boolean>()
+        var debounce = false
+        private var q1: ((Boolean) -> Unit)? = null
+
+        fun bind(root: RelativeLayout) {
+            fun button() = ImageView(this).also { root.addView(it) }
+            component = PlayerStarComponent(button().apply {
+                setOnClickListener { calls += "unexpected direct cover click" }
+            })
+            fun comment(lyrics: Boolean) = button().apply {
+                setOnClickListener {
+                    commentTargets += it
+                    q1?.invoke(lyrics)
+                    if (!debounce && !song.intercepted) calls += "comments:$lyrics"
+                }
+            }
+            comments = PlayerCommentComponent(comment(false))
+            lyricButton = comment(true)
+            lyricComments = LyricCommentComponent(lyricButton)
+        }
+
+        fun installCommentClickAnalytics() { q1 = { analytics += it } }
+        fun getLikeBtnClickListener(source: m1) = View.OnClickListener {
+            heartTargets += it
+            calls += "star:${source.name}"
+        }
         fun wf() { calls += "hint" }
     }
 
@@ -122,10 +135,9 @@ class HostPlayerButtonsTest {
     private val operator = activity.page.playerOperatorState
     private val control = activity.page.playerControlState
     private val flags = activity.song.config
-    private fun state() = checkNotNull(reader.read(item))
+    private fun state(lyrics: Boolean = false) = checkNotNull(reader.read(item, lyrics = lyrics))
 
     @After fun close() {
-        lw.debounce = false
         surface.close()
         pm0.c.store = null
         owner.pause().stop().destroy()
@@ -133,7 +145,6 @@ class HostPlayerButtonsTest {
 
     private fun mount(lyrics: Boolean = false): List<SemanticsNode> {
         Options(motion = false, netease = false).save(activity)
-        activity.setContentView(root)
         route.expanded = lyrics
         surface.start()
         surface.update(item)
@@ -171,12 +182,14 @@ class HostPlayerButtonsTest {
         assertNull(nodes.node("列表循环").config.getOrNull(SemanticsActions.OnLongClick))
         for (label in listOf("喜欢", "播放队列", "评论", "列表循环")) nodes.action(label)()
         assertEquals(listOf("star:Vinyl", "queue", "comments:false", "cycle", "hint"), calls)
+        assertSame(activity.component.likeBtn, activity.heartTargets.single())
+        assertSame(activity.comments.commentBtn, activity.commentTargets.single())
         assertEquals(false, state().favorite)
         assertEquals(PlayMode.SHUFFLE, state().mode)
         assertTrue(route.playback && !route.native)
     }
 
-    @Test fun portraitUsesBusinessMethodsWithoutButtonViewsOrOptimisticState() = checkDeck()
+    @Test fun portraitUsesAttachedNativeControlsWithoutOptimisticState() = checkDeck()
 
     @Test fun transportUsesNativeFunctionsEvenWhenSessionOffersNoCommandsAndRejectsLateActions() {
         val song = HostPresentationTest.Song(53, 65_000)
@@ -248,6 +261,8 @@ class HostPlayerButtonsTest {
         calls.clear()
         labels.forEach { nodes.action(it)() }
         assertEquals(listOf("star:Lyric", "queue", "comments:true", "cycle", "hint"), calls)
+        assertSame(activity.component.likeBtn, activity.heartTargets.single())
+        assertSame(activity.lyricButton, activity.commentTargets.single())
         assertTrue(route.expanded)
     }
 
@@ -325,26 +340,32 @@ class HostPlayerButtonsTest {
         assertTrue(store.observers.isEmpty())
     }
 
-    @Test fun commentDebounceAndThirdPartyInterceptionStayInForce() {
+    @Test fun submittedCommentsCanStillBeDebouncedOrInterceptedByTheNativeListener() {
         val expected = state()
         fun request() = reader.request(item, expected, PageAction.COMMENTS, false)
-        lw.debounce = true
-        assertFalse(request())
-        lw.debounce = false
+        activity.debounce = true
+        assertTrue(request())
+        activity.debounce = false
         activity.song.intercepted = true
-        assertFalse(request())
+        assertTrue(request())
+        assertEquals(listOf(activity.comments.commentBtn, activity.comments.commentBtn), activity.commentTargets)
         assertTrue(calls.isEmpty())
+        activity.song.intercepted = false
+        assertTrue(request())
+        assertEquals(listOf("comments:false"), calls)
     }
 
     @Test fun nativeCommentClickAnalyticsDoesNotDisableVinylComments() {
         activity.installCommentClickAnalytics()
         mount().action("评论")()
+        assertEquals(listOf(false), activity.analytics)
         assertEquals(listOf("comments:false"), calls)
     }
 
     @Test fun nativeCommentClickAnalyticsDoesNotDisableLyricComments() {
         activity.installCommentClickAnalytics()
         mount(lyrics = true).action("评论")()
+        assertEquals(listOf(true), activity.analytics)
         assertEquals(listOf("comments:true"), calls)
     }
 
@@ -404,15 +425,140 @@ class HostPlayerButtonsTest {
         } finally { other.pause().stop().destroy() }
     }
 
-    @Test fun likeClickEntryIsUsedWhenSourceEnumEntryIsGone() {
-        val other = Robolectric.buildActivity(StarOnly::class.java).setup()
+    @Test fun bothHeartsRespectTheLiveCoverAnimationLockAndNeedABoundListener() {
+        val expected = state()
+        val cover = activity.component
+        fun blocked() {
+            for (lyrics in listOf(false, true)) {
+                assertFalse(state(lyrics).canFavorite)
+                assertTrue(state(lyrics).canComment)
+                assertFalse(reader.request(item, expected, PageAction.FAVORITE, lyrics))
+            }
+        }
+        cover.isLikeAnimFinished = false
+        blocked()
+        cover.isLikeAnimFinished = true
+        cover.likeBtn.isEnabled = false
+        blocked()
+        cover.likeBtn.isEnabled = true
+        cover.likeBtn.setOnClickListener(null)
+        blocked()
+        assertTrue(activity.heartTargets.isEmpty())
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun disabledLyricCommentsCannotFallThroughToTheEnabledCover() {
+        val expected = state(lyrics = true)
+        assertTrue(expected.canComment)
+        activity.lyricButton.isEnabled = false
+        assertFalse(state(lyrics = true).canComment)
+        assertFalse(reader.request(item, expected, PageAction.COMMENTS, true))
+        assertTrue(activity.commentTargets.isEmpty())
+        assertTrue(reader.request(item, state(), PageAction.COMMENTS, false))
+        assertSame(activity.comments.commentBtn, activity.commentTargets.single())
+        assertEquals(listOf("comments:false"), calls)
+    }
+
+    @Test fun detachedNonClickableOrUnboundCoverCannotSubmitAComment() {
+        val expected = state()
+        val button = activity.comments.commentBtn
+        fun blocked() {
+            assertFalse(state().canComment)
+            assertFalse(reader.request(item, expected, PageAction.COMMENTS, false))
+            assertTrue(state().canFavorite)
+        }
+        button.isClickable = false
+        blocked()
+        button.isClickable = true
+        root.removeView(button)
+        blocked()
+        root.addView(button)
+        assertTrue(state().canComment)
+        button.setOnClickListener(null)
+        blocked()
+        assertTrue(activity.commentTargets.isEmpty())
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test fun throwingLyricCommentIsNotReplayedOnTheCoverOrRetried() {
+        val expected = state(lyrics = true)
+        activity.lyricButton.setOnClickListener {
+            calls += "submitted"
+            error("native listener failed after dispatch")
+        }
+        assertFalse(reader.request(item, expected, PageAction.COMMENTS, true))
+        assertEquals(listOf("submitted"), calls)
+        assertTrue(activity.commentTargets.isEmpty())
+    }
+
+    @Test fun commandResolvesReboundComponentsEvenWhenOlderViewsAreStillAttached() {
+        val cover = state()
+        val lyrics = state(lyrics = true)
+        val oldHeart = activity.component.likeBtn
+        val oldComment = activity.comments.commentBtn
+        val oldLyric = activity.lyricButton
+        activity.bind(root)
+        assertTrue(oldHeart.isAttachedToWindow && oldComment.isAttachedToWindow && oldLyric.isAttachedToWindow)
+        assertTrue(reader.request(item, cover, PageAction.FAVORITE, false))
+        assertTrue(reader.request(item, cover, PageAction.COMMENTS, false))
+        assertTrue(reader.request(item, lyrics, PageAction.COMMENTS, true))
+        assertSame(activity.component.likeBtn, activity.heartTargets.single())
+        assertEquals(listOf(activity.comments.commentBtn, activity.lyricButton), activity.commentTargets)
+        assertEquals(listOf("star:Vinyl", "comments:false", "comments:true"), calls)
+    }
+
+    @Test fun viewsAttachedToAnotherActivityAreNotValidTargets() {
+        val expected = state()
+        val other = Robolectric.buildActivity(Activity::class.java).setup()
         try {
-            val api = HostPlayerButtons(other.get())
-            val buttons = checkNotNull(api.read(item))
-            assertTrue(buttons.canFavorite)
-            assertTrue(api.request(item, buttons, PageAction.FAVORITE, false))
-            assertEquals(listOf("star:click"), other.get().calls)
+            val button = ImageView(other.get()).apply { setOnClickListener { calls += "foreign" } }
+            other.get().setContentView(button)
+            assertTrue(button.isAttachedToWindow)
+            activity.component = PlayerStarComponent(button)
+            activity.comments = PlayerCommentComponent(button)
+            assertFalse(state().canFavorite || state().canComment)
+            assertFalse(reader.request(item, expected, PageAction.COMMENTS, false))
+            assertFalse(reader.request(item, expected, PageAction.FAVORITE, false))
+            assertTrue(calls.isEmpty())
         } finally { other.pause().stop().destroy() }
+    }
+
+    @Test fun repeatedTouchesWhileCheckingSubmitOneHeartDespiteAnUnrelatedModeCommit() {
+        val nodes = mount(lyrics = true)
+        val gate = CompletableDeferred<Boolean>()
+        var checks = 0
+        verify = { checks++; gate.await() }
+        val click = nodes.action("喜欢")
+        click()
+        click()
+        nodes.action("评论")()
+        assertEquals(1, checks)
+        assertTrue(calls.isEmpty())
+        control.playMode = PlayMode.SHUFFLE.value
+        surface.discovered()
+        gate.complete(true)
+        assertEquals(listOf("star:Lyric"), calls)
+        assertSame(activity.component.likeBtn, activity.heartTargets.single())
+        assertEquals(false, state().favorite)
+    }
+
+    @Test fun neitherActionCanMoveToAnotherSongWhileTheControllerIsBeingChecked() {
+        val nodes = mount()
+        for (label in listOf("喜欢", "评论")) {
+            val gate = CompletableDeferred<Boolean>()
+            var started = false
+            verify = { started = true; gate.await() }
+            nodes.action(label)()
+            assertTrue(started)
+            activity.song.filterMusicId = 54
+            activity.page.musicInfoState.musicId = 54
+            gate.complete(true)
+            activity.song.filterMusicId = 53
+            activity.page.musicInfoState.musicId = 53
+            surface.discovered()
+        }
+        assertTrue(calls.isEmpty())
+        assertTrue(activity.heartTargets.isEmpty() && activity.commentTargets.isEmpty())
     }
 
     @Test fun modeCycleUsesLaterBuildEntryWhenEarlierOneIsGone() {

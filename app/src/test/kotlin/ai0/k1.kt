@@ -1,4 +1,4 @@
 package ai0
 
-/** Mirrors the host click-source enum used by the like button binding. */
-enum class k1 { a, b, d, e, f }
+// The enum's JVM name changes, not the source names. Vary the order to catch ordinal lookups.
+enum class k1 { Other, Lyric, Vinyl }

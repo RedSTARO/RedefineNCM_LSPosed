@@ -73,7 +73,7 @@
 | `ui/screen`、`ui/amll`、`ui/component`、`ui/theme`、`ui/icon` | [播放路由](app/src/main/kotlin/com/redstar/redefinencm/ui/PlayerScreen.kt) 直接调用 [NowPlayingScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt) 和 [NativeAmllScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/amll/NativeAmllScreen.kt)，使用原版横屏布局、[控制岛](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/component/AutoHideMiniPlayerController.kt)、取色背景和 Expressive 主题。 |
 | [AMLL_Jetpack_Compose e838864](https://github.com/RedSTARO/AMLL_Jetpack_Compose/tree/e838864fffeb29793b3d63b9096efc8d39d26b4a)（与上述 KMP 的 gitlink 一致） | [:amll](amll/UPSTREAM.md) 直接编译移植的 Android 源码和上游测试。保留解析、分组、弹簧、逐字遮罩、手势、键盘和无障碍逻辑。背景复用宿主唱片封面的软件副本，不独立加载视频或网络图片。 |
 
-上游文件保留原包名。[会话适配器](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/player/PlatformPlayer.kt) 用宿主快照、位图和命令代替 Koin、Coil 和独立音频服务。[四个歌曲操作](app/src/main/kotlin/com/redstar/redefinencm/HostPlayerButtons.kt) 直接调用网易云 `PlayerActivity` 的业务函数，读取当前歌曲页的喜欢状态和播放模式，不查找原按钮、不转发点击、不另建队列。登录、权限和歌曲限制仍由网易云处理。无法核实会话、曲目或方法签名时禁用对应操作，可切回原播放器。未接入百科、动态视频封面、独立音量与跨曲混音。
+上游文件保留原包名。[会话适配器](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/player/PlatformPlayer.kt) 用宿主快照、位图和命令代替 Koin、Coil 和独立音频服务。[四个歌曲操作](app/src/main/kotlin/com/redstar/redefinencm/HostPlayerButtons.kt) 读取网易云当前歌曲页的状态，不另建队列。[喜欢和评论](app/src/main/kotlin/com/redstar/redefinencm/HostSongActions.kt) 按类型找到当前页面已绑定的组件，喜欢使用网易云提供的封面或歌词回调，评论调用对应按钮的原生监听器，不再按版本猜测混淆方法名。登录、权限、防重复点击和歌曲限制仍由网易云处理。无法核实会话、曲目或操作入口时禁用对应操作，可切回原播放器。未接入百科、动态视频封面、独立音量与跨曲混音。
 
 有上游仓库时可执行 `python3 tools/check_kmp_ui.py ../RedefineNCM_KMP`，按固定提交核对每个文件；追加 `--diff ui/screen/NowPlayingScreen.kt` 可看逐行改动。五个通用布局与进度文件严格按字节校验。正常构建不依赖邻接目录。
 

@@ -1,10 +1,10 @@
 package com.redstar.redefinencm
 
 import android.app.Activity
-import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.ImageView
 import androidx.annotation.MainThread
 import com.redstar.redefinencm.playback.Selection
 import com.redstar.redefinencm.playback.TrackSnapshot
@@ -47,11 +47,11 @@ internal data class PageButtons(
     }
 
     fun stillAllows(expected: PageButtons, action: PageAction): Boolean {
-        if (action != PageAction.COMMENTS) return this == expected
-        // A like/count or mode update while verifying the controller doesn't change the
-        // target of an open-comments click. The song and both generations still must match.
-        return canComment && expected.canComment && songId != null && songId == expected.songId &&
-            selection == expected.selection && controller == expected.controller
+        if (action != PageAction.COMMENTS && action != PageAction.FAVORITE) return this == expected
+        // Ignore unrelated mode/count changes, but never undo a like committed during verification.
+        return songId != null && songId == expected.songId && selection == expected.selection &&
+            controller == expected.controller && allows(action) && expected.allows(action) &&
+            (action != PageAction.FAVORITE || favorite == expected.favorite)
     }
 }
 
@@ -74,96 +74,6 @@ private fun Class<*>.command(name: String, vararg args: Class<*>): Method =
     getMethod(name, *args).also { check(!Modifier.isStatic(it.modifiers) && it.returnType == Void.TYPE) }
 
 private fun Class<*>.hostClass(name: String) = checkNotNull(classLoader).loadClass(name)
-
-/** A static enum constant of the given host type, or null when the field moved, is not
- *  static, or no longer holds an instance of that type. */
-private fun enumConstant(type: Class<*>, name: String): Enum<*>? {
-    val field = runCatching { type.getField(name) }.getOrNull()?.takeIf {
-        Modifier.isStatic(it.modifiers)
-    } ?: return null
-    val value = runCatching { field.get(null) }.getOrNull() ?: return null
-    return if (type.isInstance(value)) value as? Enum<*> else null
-}
-
-/** The host's actual click handler owns login, eligibility and the asynchronous result. */
-private class FavoriteApi(host: Class<*>) {
-    // 9.6.43 binds the like through tf(mi0.m1): field a is Vinyl on the cover page and
-    // field b is Lyric on the lyric page. Later builds drop the enum and use Ue below.
-    private val source = runCatching { host.hostClass("mi0.m1") }.getOrNull()
-    private val vinyl = source?.let { enumConstant(it, "a") }
-    private val lyric = source?.let { enumConstant(it, "b") }
-    // The animation-lock holder moved between builds: a public getter in 9.6.43, a plain
-    // field afterwards. Resolve both shapes so the lock check survives either layout.
-    private val component = generateSequence(host) { it.superclass }
-        .flatMap { type -> sequenceOf(type.declaredMethods.asSequence(), type.methods.asSequence()) }
-        .flatten()
-        .firstOrNull {
-            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) &&
-                runCatching { it.returnType.getMethod("isLikeAnimFinished") }.getOrNull() != null
-        }?.also { it.isAccessible = true }
-    private val holder = generateSequence(host) { it.superclass }
-        .flatMap { type -> type.declaredFields.asSequence() }
-        .firstOrNull {
-            !Modifier.isStatic(it.modifiers) &&
-                runCatching { it.type.getMethod("isLikeAnimFinished") }.getOrNull() != null
-        }?.also { it.isAccessible = true }
-    private val finished = (component?.returnType ?: holder?.type)?.getMethod("isLikeAnimFinished")
-        ?: error("No like animation lock on $host")
-    private val toggle = source?.takeIf { vinyl?.name == "Vinyl" && lyric?.name == "Lyric" }
-        ?.let { attemptCommand(host, "tf", it) }
-    // 9.6.48 binds the single like click through Ue with the source constant the component
-    // binds itself: ai0.k1.a on the cover page and ai0.k1.b on the lyric page. setStar only
-    // refreshes the Redux state and the view, so it is not a business entry and must not be
-    // used as a fallback that can report a false success.
-    private val sourceType = runCatching { host.hostClass("ai0.k1") }.getOrNull()
-    private val coverSource = sourceType?.let { enumConstant(it, "a") }
-    private val lyricSource = sourceType?.let { enumConstant(it, "b") }
-    private val click = sourceType?.let { attemptCommand(host, "Ue", it) }
-    // The lock alone must not report readiness: a build whose every entry was renamed away
-    // would otherwise keep the heart operable while change() dispatched nothing.
-    private val dispatchable = toggle != null ||
-        (click != null && coverSource != null && lyricSource != null && coverSource !== lyricSource)
-
-    fun ready(activity: Activity) = dispatchable &&
-        (component?.invoke(activity) ?: holder?.get(activity))?.let { finished.invoke(it) } == true
-
-    /** Dispatches through one confirmed entry and reports whether it was submitted. A throw
-     *  may already have performed the action, so it is reported as a failure without retry. */
-    fun change(activity: Activity, lyrics: Boolean): Boolean {
-        val clickSource = if (lyrics) lyricSource else coverSource
-        val failure = runCatching {
-            when {
-                toggle != null -> toggle.invoke(activity, if (lyrics) lyric else vinyl)
-                click != null && clickSource != null -> click.invoke(activity, clickSource)
-                else -> error("No like dispatch entry on host")
-            }
-        }.exceptionOrNull()
-        failure?.let { Log.w(TAG, "favorite dispatch failed", it) }
-        return failure == null
-    }
-}
-
-/** 9.6.43 PlayerActivity$b0.onClick: q1 only selects the click analytics. Both branches
- * converge on lu0.a.d and Zj. The host route owns its network and resource checks. */
-private class CommentsApi(host: Class<*>, music: Class<*>) {
-    // lw.a moved from a static flag to an instance call; only the static flag keeps this path.
-    private val rapid = runCatching { host.hostClass("$HOST_CODE.utils.lw").getMethod("a") }.getOrNull()
-        ?.takeIf { Modifier.isStatic(it.modifiers) && it.parameterCount == 0 }
-    private val thirdParty = runCatching {
-        host.hostClass("lu0.a").getMethod("d", Context::class.java, music)
-    }.getOrNull()
-    // Zj showed the comment sheet; later builds expose the same entry under tj.
-    private val show = attemptCommand(host, "Zj", Boolean::class.javaPrimitiveType!!)
-        ?: attemptCommand(host, "tj", Boolean::class.javaPrimitiveType!!)
-        ?: error("No comment entry on $host")
-
-    fun open(activity: Activity, song: Any, lyrics: Boolean): Boolean {
-        if (rapid != null && rapid.invoke(null) != false) return false
-        if (thirdParty != null && thirdParty.invoke(null, activity, song) != false) return false
-        show.invoke(activity, lyrics)
-        return true
-    }
-}
 
 private class ModeApi(host: Class<*>) {
     // 9.6.43 cycles through P3 and syncs the icon with wf; 9.6.48 removes P3, cycles through
@@ -220,14 +130,14 @@ internal class HostPlayerButtons(private val activity: Activity, private val sli
     private fun PageButtons.filtered() = if (canComment && slim?.off(56) == true) copy(canComment = false) else this
 
     @MainThread
-    fun read(item: TrackSnapshot, controller: Selection = item.selection): PageButtons? =
-        resolve { api?.read(activity, item, controller)?.buttons?.filtered() }
+    fun read(item: TrackSnapshot, controller: Selection = item.selection, lyrics: Boolean = false): PageButtons? =
+        resolve { api?.read(activity, item, controller, lyrics)?.buttons?.filtered() }
 
     @MainThread
     fun observeMode(onChanged: () -> Unit): AutoCloseable? = resolve { api?.observeMode(onChanged) }
 
-    // Run synchronously on Main after the controller recheck. No listener, synthetic input, or
-    // fallback dispatch on failure: a method that threw may already have performed its action.
+    // Resolve the live target on Main after the controller recheck. Never dispatch a second
+    // time after a failure: the native callback may already have submitted the request.
     @MainThread
     fun request(item: TrackSnapshot, expected: PageButtons, action: PageAction, lyrics: Boolean): Boolean {
         val methods = api ?: return false
@@ -236,70 +146,68 @@ internal class HostPlayerButtons(private val activity: Activity, private val sli
                 "allows=${expected.allows(action)}")
             return false
         }
-        val live = resolve { methods.read(activity, item, expected.controller) } ?: return false
+        val live = resolve { methods.read(activity, item, expected.controller, lyrics) } ?: return false
         if (!live.buttons.filtered().stillAllows(expected, action)) {
-            Log.d(TAG, "button ${action} stale: expected=${expected.filtered()} live=${live.buttons.filtered()}")
+            Log.d(TAG, "button $action stale")
             return false
         }
-        Log.d(TAG, "button request ${action}: favorite=${methods.favorite != null} " +
-            "comments=${methods.comments != null} mode=${methods.mode != null} queue=${methods.queue != null}")
-        when (action) {
-            // Report whether the confirmed entry actually dispatched; no entry or a throw
-            // returns false without a synthetic fallback.
-            PageAction.FAVORITE ->
-                return checkNotNull(methods.favorite).change(activity, lyrics)
-            PageAction.QUEUE -> checkNotNull(methods.queue).invoke(activity)
-            PageAction.COMMENTS -> return checkNotNull(methods.comments).open(activity, checkNotNull(live.song), lyrics)
-            PageAction.MODE -> return checkNotNull(methods.mode).change(activity)
-            PageAction.SHUFFLE_SETTINGS -> return resolve { methods.shuffleSettings?.open(activity) } == true
-        }
-        return true // submitted, not acknowledged
+        val submitted = resolve {
+            when (action) {
+                PageAction.FAVORITE -> methods.favorite?.change(activity, checkNotNull(live.heart), lyrics) == true
+                PageAction.COMMENTS -> live.comment?.callOnClick() == true
+                PageAction.QUEUE -> { checkNotNull(methods.queue).invoke(activity); true }
+                PageAction.MODE -> methods.mode?.change(activity) == true
+                PageAction.SHUFFLE_SETTINGS -> methods.shuffleSettings?.open(activity) == true
+            }
+        } == true
+        Log.d(TAG, "button $action lyrics=$lyrics submitted=$submitted")
+        return submitted // not an acknowledgement
     }
 
-    private class Live(val song: Any?, val buttons: PageButtons)
+    private class Live(val heart: ImageView?, val comment: ImageView?, val buttons: PageButtons)
 
     private class Api(host: Class<*>) {
         private val current = host.getMethod("getCurrentMusic")
         private val currentId = current.returnType.getMethod("getFilterMusicId")
-        // k0 returned the redux page state; the accessor name moves between builds.
-        private val page = listOf("k0", "e0").mapNotNull { name ->
-            runCatching { host.getMethod(name) }.getOrNull()?.takeIf {
-                !Modifier.isStatic(it.modifiers) &&
-                    runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
-            }
-        }.firstOrNull() ?: error("No page state accessor on $host")
+        private val page = host.playerPageState()
         private val music = page.returnType.getMethod("getMusicInfoState")
         private val musicId = music.returnType.getMethod("getMusicId")
         private val matchedId = music.returnType.getMethod("getMatchedMusicId")
-        private val operator = page.returnType.getMethod("getPlayerOperatorState")
-        private val star = operator.returnType.getMethod("isStar")
-        private val hidden = operator.returnType.getMethod("getHideLikeAndCountView")
-        private val control = page.returnType.getMethod("getPlayerControlState")
-        private val playMode = control.returnType.getMethod("getPlayMode")
+        private val operator = resolve { page.returnType.getMethod("getPlayerOperatorState") }
+        private val star = resolve { operator?.returnType?.getMethod("isStar") }
+        private val hidden = resolve { operator?.returnType?.getMethod("getHideLikeAndCountView") }
+        private val control = resolve { page.returnType.getMethod("getPlayerControlState") }
+        private val playMode = resolve { control?.returnType?.getMethod("getPlayMode") }
         private val online = runCatching { host.getMethod("isNetworkActive") }.getOrNull()
         private val config = host.hostClass("$HOST_CODE.meta.AttachResourceKt")
             .getMethod("getConfig", current.returnType)
-        private val hideActions = config.returnType.getMethod("getOperatorHide")
-        private val hideStar = config.returnType.getMethod("getStarHide")
-        private val hideComments = config.returnType.getMethod("getCommitHide")
-        private val disableList = config.returnType.getMethod("getDisableOpenPlayList")
+        private val hideActions = resolve { config.returnType.getMethod("getOperatorHide") }
+        private val hideStar = resolve { config.returnType.getMethod("getStarHide") }
+        private val hideComments = resolve { config.returnType.getMethod("getCommitHide") }
+        private val disableList = resolve { config.returnType.getMethod("getDisableOpenPlayList") }
 
         // One unavailable feature must not make the others depend on a particular button plugin.
         val favorite = resolve { FavoriteApi(host) }
-        val comments = resolve { CommentsApi(host, current.returnType) }
+        private val comments = resolve { CommentsApi(host, lyrics = false) }
+        private val lyricComments = resolve { CommentsApi(host, lyrics = true) }
         // PlayerActivity.l3 → za.showPlayerListDialog; the obfuscated name moves between builds.
         val queue = resolve {
             attemptCommand(host, "showPlayerListDialog") ?: attemptCommand(host, "S2")
         }
         val mode = resolve { ModeApi(host) }
-        val shuffleSettings = resolve { ShuffleSettingsApi(host, modern = page.name == "e0") }
+        val shuffleSettings = resolve {
+            if (page.name == "k0" || page.name == "e0") ShuffleSettingsApi(host, modern = page.name == "e0") else null
+        }
         private val modeStore by lazy(LazyThreadSafetyMode.NONE) {
-            resolve { ModeStore(host, page, control, playMode, operator, star) }
+            resolve {
+                if (control != null && playMode != null && operator != null && star != null)
+                    ModeStore(host, page, control, playMode, operator, star) else null
+            }
         }
 
         fun observeMode(onChanged: () -> Unit) = modeStore?.listen(onChanged)
 
-        fun read(activity: Activity, item: TrackSnapshot, controller: Selection): Live? {
+        fun read(activity: Activity, item: TrackSnapshot, controller: Selection, lyrics: Boolean): Live? {
             val media = item.sample.media ?: return null
             val local = item.selection.session < 0
             if (controller.session <= 0 || item.selection.mediaId != media.id) return null
@@ -323,19 +231,27 @@ internal class HostPlayerButtons(private val activity: Activity, private val sli
             // still null. 9.6.43 getConfig(null) returns NO_ATTACH_RESOURCE_CONFIG. Queue and mode
             // have their own host guards; never treat the empty page's star as a real song state.
             val flags = config.invoke(null, song) ?: return null
-            val value = PlayMode.from(control.invoke(state)?.let { playMode.invoke(it) as? Int })
-            val canOpenQueue = queue != null && disableList.invoke(flags) == false
+            val value = PlayMode.from(resolve { control?.invoke(state)?.let { playMode?.invoke(it) as? Int } })
+            val canOpenQueue = queue != null && resolve { disableList?.invoke(flags) } == false
             val canChangeMode = value != null && mode != null
-            val actionsVisible = song != null && hideActions.invoke(flags) == false
-            val connected = actionsVisible && (online?.invoke(activity) ?: true) == true
-            val op = if (song != null) operator.invoke(state) else null
-            val liked = if (op != null && hidden.invoke(op) == false) star.invoke(op) as? Boolean else null
-            val canFavorite = liked != null && connected && hideStar.invoke(flags) == false &&
-                resolve { favorite?.ready(activity) } == true
-            return Live(song, PageButtons(item.selection, liked, value,
-                canFavorite = canFavorite,
+            val connected = song != null && resolve {
+                hideActions?.invoke(flags) == false && (online == null || online.invoke(activity) == true)
+            } == true
+            val liked = resolve {
+                val op = if (song != null) operator?.invoke(state) else null
+                if (op != null && hidden?.invoke(op) == false) star?.invoke(op) as? Boolean else null
+            }
+            val heart = resolve {
+                if (liked != null && connected && hideStar?.invoke(flags) == false) favorite?.target(activity) else null
+            }
+            val comment = resolve {
+                if (connected && hideComments?.invoke(flags) == false)
+                    (if (lyrics) lyricComments else comments)?.target(activity) else null
+            }
+            return Live(heart, comment, PageButtons(item.selection, liked, value,
+                canFavorite = heart != null,
                 canOpenQueue = canOpenQueue,
-                canComment = connected && hideComments.invoke(flags) == false && comments != null,
+                canComment = comment != null,
                 canChangeMode = canChangeMode,
                 controller = controller, songId = hostId,
                 canOpenShuffleSettings = canChangeMode && value == PlayMode.SHUFFLE && shuffleSettings != null,

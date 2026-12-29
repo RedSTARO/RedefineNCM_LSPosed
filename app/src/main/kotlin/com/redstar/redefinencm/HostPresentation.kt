@@ -86,17 +86,7 @@ internal class HostPresentation(
         private val page = host.getMethod("getCurrentMusic")
         private val filterId = music.getMethod("getFilterMusicId")
         private val program = music.getMethod("isRawBizTypeProgram")
-        // k0 returned the redux page state; the accessor name moves between builds.
-        private val state = host.methods.firstOrNull { it.name == "k0" &&
-            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) }?.takeIf {
-            runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
-        } ?: host.methods.firstOrNull { it.name == "e0" &&
-            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) }?.takeIf {
-            runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
-        } ?: host.methods.firstOrNull {
-            it.parameterCount == 0 && !Modifier.isStatic(it.modifiers) &&
-                runCatching { it.returnType.getMethod("getMusicInfoState") }.getOrNull() != null
-        } ?: error("No page state accessor on $host")
+        private val state = host.playerPageState()
         private val info = state.returnType.getMethod("getMusicInfoState")
         private val matchedId = info.returnType.getMethod("getMatchedMusicId")
         private val musicId = info.returnType.getMethod("getMusicId")
