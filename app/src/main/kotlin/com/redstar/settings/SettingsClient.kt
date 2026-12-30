@@ -7,7 +7,9 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.graphics.Bitmap
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.DeadObjectException
 import android.os.Handler
@@ -34,13 +36,20 @@ import org.json.JSONObject
 internal const val THEME = "redstar.theme"
 internal const val LAUNCHER = "redstar.launcher"
 
-internal data class ModuleInfo(val pkg: String, val label: String, val version: String, val icon: Bitmap?)
+internal data class ModuleInfo(
+    val pkg: String, val label: String, val version: String, val icon: Bitmap?, val monochrome: Boolean = false,
+)
 
 internal fun Context.moduleInfo(app: ApplicationInfo): ModuleInfo {
     val pm = packageManager
     val name = app.loadLabel(pm).toString().lineSequence().first().take(60).ifBlank { app.packageName }
-    val icon = try { app.loadIcon(pm).toBitmap(160, 160) } catch (_: RuntimeException) { null }
-    return ModuleInfo(app.packageName, name, pm.getPackageInfo(app.packageName, 0).versionName.orEmpty(), icon)
+    val drawable = try {
+        pm.getDrawable(app.packageName, app.icon, app) ?: app.loadIcon(pm)
+    } catch (_: RuntimeException) { null }
+    val symbol = if (Build.VERSION.SDK_INT >= 33) (drawable as? AdaptiveIconDrawable)?.monochrome else null
+    val icon = try { (symbol ?: drawable)?.toBitmap(128, 128) } catch (_: RuntimeException) { null }
+    return ModuleInfo(app.packageName, name, pm.getPackageInfo(app.packageName, 0).versionName.orEmpty(),
+        icon, monochrome = symbol != null)
 }
 
 internal data class Setting(
@@ -48,7 +57,9 @@ internal data class Setting(
     val value: String, val enabled: Boolean, val options: List<Pair<String, String>>, val limit: Int,
 )
 
-internal data class Page(val status: String, val summary: String, val guide: String, val rows: List<Setting>)
+internal data class Page(
+    val status: String, val summary: String, val guide: String, val rows: List<Setting>, val statusConfirmed: Boolean,
+)
 
 internal class ModuleUnavailable(pkg: String) : IllegalStateException("Cannot reach $pkg")
 
@@ -96,7 +107,8 @@ internal fun decodePage(json: String): Page {
         Setting(key, type, row.getString("group"), row.getString("title"), row.optString("summary"),
             value, row.optBoolean("enabled", false), options, limit)
     }
-    return Page(page.getString("status"), page.getString("summary"), page.getString("guide"), values)
+    return Page(page.getString("status"), page.getString("summary"), page.getString("guide"), values,
+        statusConfirmed = page.opt("statusConfirmed") == true)
 }
 
 internal fun request(context: Context, pkg: String, key: String? = null, value: String? = null): Page {

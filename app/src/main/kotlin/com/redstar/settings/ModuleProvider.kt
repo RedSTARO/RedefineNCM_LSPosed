@@ -44,6 +44,8 @@ class SettingsPage(
     private val summary: String,
     private val guide: String,
     private val status: String = "模块设置",
+    // Presentation hint for the stated result only. Not a report of hook availability.
+    private val statusConfirmed: Boolean = false,
     build: SettingsPage.() -> Unit,
 ) {
     private val rows = JSONArray()
@@ -106,6 +108,7 @@ class SettingsPage(
     internal fun update(key: String, value: String) = requireNotNull(actions[key]).invoke(value)
 
     internal fun json(): String = JSONObject().put("api", 1).put("summary", summary).put("status", status)
+        .put("statusConfirmed", statusConfirmed)
         .put("guide", guide).put("rows", rows).toString().also { check(it.length <= 200_000) }
 }
 

@@ -3,6 +3,7 @@ package com.redstar.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -13,10 +14,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
@@ -32,6 +35,7 @@ import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -119,7 +123,7 @@ internal fun ModulePanel(
     }
     fun LazyListScope.message() {
         if (error != null || page == null) item("message") {
-            Card {
+            Card(Modifier.padding(bottom = if (page == null) 0.dp else 12.dp)) {
                 if (error != null) ArrowPreference(title = "重新读取设置", summary = error, onClick = { model.load(pkg) })
                 else BasicComponent(title = "正在读取设置…")
                 if (error != null && page == null && extra != null) {
@@ -131,13 +135,20 @@ internal fun ModulePanel(
     fun LazyListScope.status() {
         message()
         if (page != null) item("status") {
-            StatusCard(page.status, page.summary, module.icon) { showGuide = true }
+            val tone = when {
+                error != null -> StatusTone.ERROR
+                page.statusConfirmed -> StatusTone.NORMAL
+                else -> StatusTone.MUTED
+            }
+            SettingsStatus(page.status, page.summary, tone, module.version.takeIf { it.isNotBlank() }?.let { "v$it" }) {
+                showGuide = true
+            }
         }
     }
-    fun LazyListScope.common() {
+    fun LazyListScope.common(first: Boolean = false) {
         for (name in inline) item("inline:$name") {
             Column {
-                Section(name)
+                SettingsSection(name, first && name == inline.first())
                 Card { groups.getValue(name).forEach { row -> key(row.key) { draw(row) } } }
             }
         }
@@ -145,45 +156,39 @@ internal fun ModulePanel(
     fun LazyListScope.more() {
         if (page != null) item("more") {
             Column {
-                Section("更多")
+                SettingsSection("更多")
                 Card {
                     groups["更多"]?.forEach { row -> key(row.key) { draw(row) } }
                     if (extra != null) ArrowPreference(title = extra.first, onClick = extra.second)
-                    ArrowPreference(title = "关于模块", summary = "${module.label} · v${module.version}",
-                        onClick = { showGuide = true })
+                    ArrowPreference(title = "关于模块", endActions = {
+                        if (module.version.isNotBlank()) Text("v${module.version}", style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantActions)
+                    }, onClick = { showGuide = true })
                 }
             }
         }
     }
     fun LazyListScope.categories(dual: Boolean) {
         if (page == null || nested.isEmpty()) return
-        item("groups") { Section("分组设置") }
+        item("groups") { SettingsSection("分组设置") }
         if (dual) item("overview") {
-            Card(Modifier.padding(bottom = 6.dp)) {
-                ArrowPreference(title = "常用设置", onClick = { select(null) },
-                    modifier = Modifier.semantics { this.selected = !detail })
-            }
+            Category("常用设置", null, !detail, first = true, last = false) { select(null) }
         }
-        itemsIndexed(nested, key = { _, name -> "group:$name" }) { _, name ->
-            val active = dual && name == selected
-            Card(Modifier.padding(bottom = 6.dp)) {
-                val count = groups.getValue(name).count { it.type != "note" }
-                ArrowPreference(title = name, modifier = Modifier.semantics { this.selected = active },
-                    endActions = {
-                        Text(if (active) "当前" else "$count 项", color = if (active) MiuixTheme.colorScheme.primary
-                            else MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    }, onClick = { select(name) })
-            }
+        itemsIndexed(nested, key = { _, name -> "group:$name" }) { index, name ->
+            Category(name, groups.getValue(name).count { it.type != "note" }, dual && name == selected,
+                first = !dual && index == 0, last = index == nested.lastIndex) { select(name) }
         }
     }
     fun LazyListScope.results() {
         if (page == null) return
-        if (filtered.isEmpty()) item { Section("没有匹配的设置") }
+        if (filtered.isEmpty()) item { SettingsSection("没有匹配的设置", first = true) }
         // Long, device-dependent feature lists must remain lazy even in a single group.
         itemsIndexed(filtered, key = { _, row -> "row:${row.key}" }) { index, row ->
-            Column(Modifier.padding(bottom = 6.dp)) {
-                if (selected == null && filtered.getOrNull(index - 1)?.group != row.group) Section(row.group)
-                Card { draw(row) }
+            val first = filtered.getOrNull(index - 1)?.group != row.group
+            val last = filtered.getOrNull(index + 1)?.group != row.group
+            Column {
+                if (selected == null && first) SettingsSection(row.group, index == 0)
+                GroupRow(first, last) { draw(row) }
             }
         }
     }
@@ -194,9 +199,12 @@ internal fun ModulePanel(
     }
     // These two menus have a different item order. Keep independent anchors, while sharing
     // a single detailList between layouts so a selected result stays put across a fold.
-    val start = DashboardPage(module.label, categoryList) { status(); categories(true) }
+    val start = DashboardPage(module.label, categoryList) {
+        status(); categories(true)
+        if (nested.isEmpty()) more()
+    }
     val end = if (detail) DashboardPage(detailTitle, detailList) { results() }
-    else DashboardPage("常用设置", overview) { common(); more() }
+    else DashboardPage("常用设置", overview) { common(first = true); if (nested.isNotEmpty()) more() }
     val searchBox: (@Composable () -> Unit)? = if ((page?.rows?.size ?: 0) > 20 || search.isNotEmpty()) {
         { SearchField(query, ::searchFor) }
     } else null
@@ -211,7 +219,7 @@ internal fun ModulePanel(
     if (field != null && field.enabled && (field.type == "text" || field.type == "reset" || field.type == "choice")) {
         if (field.type == "choice") {
             SettingsDialog(field.title, { editing = null }) {
-                if (error != null) Text(error)
+                if (error != null) Text(error, color = MiuixTheme.colorScheme.error)
                 Column {
                     field.options.forEach { (key, label) ->
                         RadioButtonPreference(title = label, selected = field.value == key,
@@ -225,6 +233,31 @@ internal fun ModulePanel(
     }
 }
 
+/** Keep a single card silhouette without eagerly composing a potentially huge group. */
+@Composable
+private fun GroupRow(first: Boolean, last: Boolean, active: Boolean = false, content: @Composable () -> Unit) {
+    val radius = CardDefaults.CornerRadius
+    val top = if (first) radius else 0.dp
+    val bottom = if (last) radius else 0.dp
+    val colors = MiuixTheme.colorScheme
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom))
+        .background(colors.surfaceContainer)
+        .then(if (active) Modifier.background(colors.primary.copy(alpha = 0.12f)) else Modifier)) { content() }
+}
+
+@Composable
+private fun Category(name: String, count: Int?, active: Boolean, first: Boolean, last: Boolean, click: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    GroupRow(first, last, active) {
+        ArrowPreference(title = name, modifier = Modifier.semantics { selected = active },
+            titleColor = BasicComponentDefaults.titleColor(if (active) colors.primary else colors.onBackground),
+            endActions = {
+                if (active || count != null) Text(if (active) "当前" else "$count 项", style = MiuixTheme.textStyles.body2,
+                    color = if (active) colors.primary else colors.onSurfaceVariantSummary)
+            }, onClick = click)
+    }
+}
+
 @Composable
 private fun Field(row: Setting, ready: Boolean, change: (String) -> Unit, edit: () -> Unit) {
     val enabled = ready && row.enabled
@@ -233,7 +266,6 @@ private fun Field(row: Setting, ready: Boolean, change: (String) -> Unit, edit: 
         "toggle" -> {
             val checked = row.value.toBooleanStrict()
             SwitchPreference(title = row.title, summary = summary, checked = checked, enabled = enabled,
-                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                 modifier = Modifier.clearAndSetSemantics {
                     contentDescription = listOfNotNull(row.title, summary).joinToString("，")
                     role = Role.Switch
@@ -241,7 +273,14 @@ private fun Field(row: Setting, ready: Boolean, change: (String) -> Unit, edit: 
                     if (enabled) onClick { change((!checked).toString()); true } else disabled()
                 }, onCheckedChange = { change(it.toString()) })
         }
-        "choice" -> ArrowPreference(title = row.title, enabled = enabled, onClick = edit,
+        "choice" -> if (row.options.size <= 6 && row.options.all { it.second.length <= 8 } && LocalDensity.current.fontScale < 1.5f) {
+            WindowDropdownPreference(title = row.title, summary = summary, enabled = enabled,
+                items = row.options.map { it.second }, selectedIndex = row.options.indexOfFirst { it.first == row.value },
+                onSelectedIndexChange = { index ->
+                    val value = row.options[index].first
+                    if (enabled && value != row.value) change(value)
+                })
+        } else ArrowPreference(title = row.title, enabled = enabled, onClick = edit,
             summary = listOfNotNull(row.options.first { it.first == row.value }.second, summary).joinToString(" · "))
         "note" -> BasicComponent(title = row.title, summary = summary)
         "text", "reset" -> ArrowPreference(title = row.title, summary = summary, enabled = enabled, onClick = edit)
@@ -260,13 +299,17 @@ private fun rememberInputFocus(): Modifier {
 @Composable
 private fun SearchField(query: TextFieldValue, change: (TextFieldValue) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp),
+    val shape = RoundedCornerShape(26.dp)
+    var active by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).background(colors.surfaceContainer, shape)
+        .then(if (active) Modifier.border(1.dp, colors.primary, shape) else Modifier).padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(MiuixIcons.Basic.Search, null, Modifier.size(20.dp), tint = colors.onSurfaceVariantSummary)
         BasicTextField(value = query, onValueChange = { change(it.copy(text = it.text.take(80))) }, singleLine = true,
             textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
             cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier.weight(1f).then(rememberInputFocus()).semantics { contentDescription = "搜索设置" },
+            modifier = Modifier.weight(1f).onFocusChanged { active = it.isFocused }.then(rememberInputFocus())
+                .semantics { contentDescription = "搜索设置" },
             decorationBox = { input ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
                     if (query.text.isEmpty()) Text("搜索设置", color = colors.onSurfaceVariantSummary)
@@ -289,12 +332,13 @@ private fun Editor(row: Setting, busy: Boolean, error: String?, dismiss: () -> U
     SettingsDialog(row.title, dismiss) {
         val colors = MiuixTheme.colorScheme
         val summary = error ?: if (reset) "将恢复此项的默认设置，是否继续？" else row.summary
-        if (summary.isNotBlank()) Text(summary, style = MiuixTheme.textStyles.body1)
+        if (summary.isNotBlank()) Text(summary, style = MiuixTheme.textStyles.body1,
+            color = if (error != null) colors.error else colors.onSurfaceSecondary)
         if (!reset) {
             BasicTextField(value = draft, onValueChange = { draft = it.copy(text = it.text.take(row.limit)) }, enabled = !submitting,
                 minLines = 3, maxLines = 6, cursorBrush = SolidColor(colors.primary),
                 textStyle = MiuixTheme.textStyles.body1.copy(color = colors.onSurface),
-                modifier = Modifier.fillMaxWidth().then(rememberInputFocus()).background(colors.background, RoundedCornerShape(14.dp))
+                modifier = Modifier.fillMaxWidth().then(rememberInputFocus()).background(colors.surface, RoundedCornerShape(14.dp))
                     .padding(14.dp).semantics { contentDescription = row.title })
             Text("${draft.text.length} / ${row.limit}", style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary)

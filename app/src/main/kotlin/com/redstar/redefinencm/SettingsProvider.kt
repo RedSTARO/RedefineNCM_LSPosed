@@ -29,7 +29,7 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
         !granted -> "请安装官方网易云音乐，再刷新本页。当前修改仅保存在模块中。"
         snapshot.received < 0 -> "请在 LSPosed 中启用模块，重启网易云音乐后回到这里刷新。尚未同步的旧设置不会被其他开关覆盖。"
         snapshot.received != snapshot.revision -> "打开网易云音乐后返回刷新。若没有应答，请先打开 RedefineNCM 或允许它自启动。"
-        else -> "已停用 ${rows.count { it.blocked }} 项。底栏和启动任务的修改需重启网易云音乐。"
+        else -> "已停用 ${rows.count { it.blocked }} 项，部分修改需重启应用"
     }
     fun save(change: () -> Unit) {
         synchronized(SettingsSnapshot::class.java) {
@@ -42,7 +42,8 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
     fun option(key: String, value: Boolean) = save {
         Options.preferences(context).edit().putBoolean(key, value).apply()
     }
-    SettingsPage(summary = summary, status = status, guide = """
+    val received = granted && snapshot.received >= 0 && snapshot.received == snapshot.revision
+    SettingsPage(summary = summary, status = status, statusConfirmed = received, guide = """
         在 LSPosed 中启用模块，作用域仅选官方网易云音乐。先打开 RedefineNCM，再启动网易云音乐并回到这里刷新。首次同步会导入未修改的旧设置。
 
         若同步没有应答，请检查作用域。在 HyperOS 上可允许 RedefineNCM 自启动，或先从桌面打开它，再启动网易云音乐。
@@ -78,7 +79,7 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
 
         val blockedOnly = snapshot.disabledOnly
         toggle("slim.disabledOnly", "网易云精简", "只看已停用", blockedOnly,
-            "共 ${rows.size} 项，已停用 ${rows.count { it.blocked }} 项。开启项目允许加载，关闭项目拦截相应入口。") {
+            "共 ${rows.size} 项，已停用 ${rows.count { it.blocked }} 项。关闭项目会拦截对应入口，重新进入页面后生效。") {
             snapshot.setFilter(it)
         }
         if (store.hardSlim) note("网易云精简", "精简版", "已固定移除的广告、短视频和直播入口无法通过重置恢复。")
@@ -122,7 +123,7 @@ internal fun ncmPage(context: Context, granted: Boolean): SettingsPage = synchro
             }
             val lastHit = if (row.seen) "最近一次运行命中" else "历史命中"
             val detail = when {
-                fixed -> row.evidence.ifEmpty { "重新进入页面后生效" }
+                fixed -> row.evidence
                 parent in disabled -> "$lastHit · 受第 $parent 项限制，开启该项后生效"
                 else -> "$lastHit · ${row.stage}\n${row.evidence.take(160)}\n${row.id}"
             }
