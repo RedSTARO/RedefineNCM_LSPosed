@@ -1,6 +1,6 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-29: retain the untimed lyric position across playback layouts.
-// Modified 2026-12-31: align inline lyrics to the artwork with the original AMLL typography.
+// Modified 2026-12-31: let the denser inline lyrics scroll behind the window chrome and footer.
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.foundation.layout.Box
@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,26 +18,42 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
+import com.redstar.redefinencm.amll.AmllLyricVisualParameters
 import com.redstar.redefinencm.amll.calculateAmllLyricVisualParameters
 import com.leejlredstar.redefinencm.kmp.player.PlatformPlayer
 import com.leejlredstar.redefinencm.kmp.ui.theme.ContentAccentPalette
 
-/** The deck determines the current line's position, not its type size or emphasis. */
-internal fun inlineLyricVisuals(width: Dp, height: Dp, anchor: Double, reducedMotion: Boolean) =
-    calculateAmllLyricVisualParameters(
+/** Keep the large AMLL type. Tighten only the space between groups, never the lines of a wrap. */
+internal fun inlineLyricVisuals(width: Dp, height: Dp, anchor: Double, reducedMotion: Boolean): AmllLyricVisualParameters {
+    val original = calculateAmllLyricVisualParameters(
         viewportWidthDp = width.value,
         viewportHeightDp = height.value,
         reducedMotion = reducedMotion,
-    ).copy(alignPosition = anchor)
+    )
+    return original.copy(
+        alignPosition = anchor,
+        lineVerticalPaddingDp = original.baseFontSizeSp * 0.10f,
+        lineGapDp = original.baseFontSizeSp * 0.14f,
+        androidLineInsetEm = 0.08f,
+        minGroupHeightDp = 48f,
+        inactiveLineOpacity = 0.56f,
+        blurDistanceScale = 0.24f,
+        coordinatedScroll = true,
+    )
+}
 
-/** Host the full-lyric page's viewport in just the right pane, under no transport overlay. */
+/** [safeTop] and [footer] are local pixels, not offsets relative to the screen. */
 @Composable
 internal fun LandscapeNowPlayingLyrics(
     player: PlatformPlayer,
@@ -45,19 +62,24 @@ internal fun LandscapeNowPlayingLyrics(
     reducedMotion: Boolean,
     palette: ContentAccentPalette,
     anchor: Double,
+    safeTop: Int,
+    footer: IntRect,
     plainLyrics: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val (state, document, untimedLines) = rememberPlaybackLyrics(player, mediaId)
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val top = with(density) { safeTop.toDp() }
+        val bottom = with(density) { (constraints.maxHeight - footer.top).toDp() }
         when {
             untimedLines.isNotEmpty() -> key(mediaId, player.playbackOccurrence.value) {
                 UntimedLyrics(
                     lines = untimedLines,
                     palette = palette,
                     state = plainLyrics,
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 12.dp, bottom = bottom + 12.dp),
+                    modifier = Modifier.fillMaxSize().lyricFalloff(footer),
                 )
             }
             mediaId != null && document.groups.isNotEmpty() -> {
@@ -72,11 +94,11 @@ internal fun LandscapeNowPlayingLyrics(
                     player = player,
                     parameters = parameters,
                     androidPresentation = androidPresentation,
-                    modifier = Modifier.fillMaxSize().fadeLyricEdges(),
+                    modifier = Modifier.fillMaxSize().lyricFalloff(footer),
                 )
             }
             else -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().padding(top = top, bottom = bottom), contentAlignment = Alignment.Center) {
                     Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
                         LyricStateOverlay(
                             state = state,
@@ -93,14 +115,30 @@ internal fun LandscapeNowPlayingLyrics(
     }
 }
 
-/** Fade only the moving text, never the artwork backdrop, footer or retry affordance. */
-private fun Modifier.fadeLyricEdges(): Modifier =
+/** No transparent cut-off band: the last partial line still crosses the physical edge.
+ * Feather only the actual button cluster, leaving short lines readable alongside it. */
+private fun Modifier.lyricFalloff(footer: IntRect): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
         val mask = Brush.verticalGradient(
-            0f to Color.Transparent, 0.1f to Color.Black, 0.9f to Color.Black, 1f to Color.Transparent,
+            0f to Color.Black.copy(alpha = 0.24f),
+            0.20f to Color.Black.copy(alpha = 0.86f),
+            0.32f to Color.Black,
+            0.64f to Color.Black,
+            0.82f to Color.Black.copy(alpha = 0.76f),
+            1f to Color.Black.copy(alpha = 0.28f),
+        )
+        val center = Offset(footer.center.x.toFloat(), footer.center.y.toFloat())
+        val radius = footer.height * 0.5f + 24.dp.toPx()
+        val width = footer.width * 0.5f + 32.dp.toPx()
+        val clearButtons = Brush.radialGradient(
+            0f to Color.Black, 0.68f to Color.Black, 1f to Color.Transparent,
+            center = center, radius = radius,
         )
         onDrawWithContent {
             drawContent()
             drawRect(mask, blendMode = BlendMode.DstIn)
+            scale(scaleX = width / radius, scaleY = 1f, pivot = center) {
+                drawCircle(clearButtons, radius, center, blendMode = BlendMode.DstOut)
+            }
         }
     }

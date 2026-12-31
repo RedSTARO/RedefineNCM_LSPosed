@@ -4,6 +4,7 @@ package com.leejlredstar.redefinencm.kmp.ui.screen
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.leejlredstar.redefinencm.kmp.ui.adaptive.WindowFold
 import com.leejlredstar.redefinencm.kmp.ui.amll.amllLyricViewport
@@ -63,8 +64,13 @@ class PlaybackPanesTest {
         assertTrue(panes.collapse.top >= panes.deck.top && panes.collapse.right <= panes.deck.left)
         val scene = panes.placeDeck(panes.deckLayout(density), 210, density)
         assertTrue(scene.controls.top >= 308 && scene.footer.bottom <= 288)
-        assertTrue(scene.words.bottom < scene.footer.top)
-        assertEquals(0.5, scene.lyricAnchor, 0.0)
+        assertEquals(288, scene.words.bottom)
+        assertTrue(scene.words.contains(scene.footer.center))
+        assertEquals(scene.footer.top / 2.0, scene.lyricAnchor * scene.words.height, 1.0)
+        val window = panes.inWindow(IntRect(16, 24, 416, 648), IntRect(0, 0, 432, 680), null)
+        assertEquals(0, window.lyricCanvas.top)
+        assertEquals(312, window.lyricCanvas.bottom)
+        assertEquals(332, window.deck.top)
         val (lyrics, console) = nativeAmllPanes(full, density, fold, false)
         assertEquals(288, lyrics.bottom)
         assertEquals(308, console.top)
@@ -93,8 +99,10 @@ class PlaybackPanesTest {
     }
 
     @Test fun unfoldedPlayerKeepsOriginalLyricTypeBesideTheSmallerDeck() = with(Density(2.75f)) {
-        val safe = IntRect(0, 0, 2364, 1672 - 140)
-        val panes = checkNotNull(landscapePlayerPanes(safe, this, null, true))
+        val safe = IntRect(0, 140, 2364, 1672)
+        val full = IntRect(0, 0, safe.width, safe.height)
+        val panes = checkNotNull(landscapePlayerPanes(full, this, null, true))
+            .inWindow(safe, IntRect(0, 0, 2364, 1672), null)
         val deck = panes.deckLayout(this)
         val controls = 2 * 48.dp.roundToPx() + deck.transportHeight.roundToPx()
         val scene = panes.placeDeck(deck, controls, this)
@@ -105,17 +113,45 @@ class PlaybackPanesTest {
         assertTrue(deck.scale in 0.86f..0.89f)
         assertEquals(24f, deck.footerIconSize.value, 0.25f)
         assertTrue(cover.left >= panes.collapse.right + 8.dp.roundToPx())
-        assertTrue(abs(cover.top - (safe.height - scene.controls.bottom)) <= 1)
-        assertTrue(scene.words.bottom < scene.footer.top)
+        assertTrue(abs((cover.top - safe.top) - (safe.bottom - scene.controls.bottom)) <= 1)
+        assertEquals(0, scene.words.top)
+        assertEquals(1672, scene.words.bottom)
+        assertEquals(140, panes.collapse.top)
+        assertEquals(160.dp.roundToPx(), scene.footer.width)
+        assertEquals(scene.words.right, scene.footer.right)
         assertEquals(scene.controls.bottom, scene.footer.bottom)
         val visuals = inlineLyricVisuals(scene.words.width.toDp(), scene.words.height.toDp(), scene.lyricAnchor, false)
         assertEquals(cover.center.y.toDouble(), scene.words.top + visuals.alignPosition * scene.words.height, 1.0)
         assertEquals(88.72f, visuals.baseFontSizeSp.dp.toPx(), 0.1f)
-        assertEquals(0.2f, visuals.inactiveLineOpacity, 0f)
+        val padding = visuals.lineVerticalPaddingDp + visuals.androidLineInsetEm * visuals.baseFontSizeSp
+        assertEquals(0.18f * visuals.baseFontSizeSp, padding, 0.01f)
+        assertTrue(visuals.inactiveLineOpacity in 0.4f..0.65f)
         assertTrue(visuals.springEnabled)
-        val full = calculateAmllLyricVisualParameters(400f, 600f, false)
-        assertEquals(0.35, full.alignPosition, 0.0)
-        assertEquals(32f, full.baseFontSizeSp, 0f)
+        val standalone = calculateAmllLyricVisualParameters(400f, 600f, false)
+        assertEquals(0.35, standalone.alignPosition, 0.0)
+        assertEquals(32f, standalone.baseFontSizeSp, 0f)
+        assertEquals(0.22f, standalone.androidLineInsetEm, 0f)
+        assertEquals(0.2f, standalone.inactiveLineOpacity, 0f)
+    }
+
+    @Test fun transparentBarsExtendOnlyTheCanvasAndOpaqueChromeStillBoundsIt() {
+        val full = IntRect(0, 0, 824, 512)
+        val local = checkNotNull(landscapePlayerPanes(full, density, null, true))
+        val safe = IntRect(16, 48, 840, 560)
+        val window = IntRect(0, 0, 880, 592)
+        val panes = local.inWindow(safe, window, null)
+        assertEquals(local.lyrics.left + safe.left, panes.lyricCanvas.left)
+        assertEquals(window.height, panes.lyricCanvas.height)
+        val rtl = panes.placeDeck(panes.deckLayout(density), 160, density, LayoutDirection.Rtl)
+        assertEquals(panes.lyricCanvas.left, rtl.footer.left)
+        assertTrue(rtl.footer.bottom <= safe.bottom && rtl.controls.top >= safe.top)
+        val ime = local.inWindow(safe, window.copy(top = 32, bottom = safe.bottom), null)
+        assertEquals(32, ime.lyricCanvas.top)
+        assertEquals(safe.bottom, ime.lyricCanvas.bottom)
+        val hinge = WindowFold(IntRect(0, 20, 880, 40), isVertical = false, isOccluding = true)
+        assertEquals(40, local.inWindow(safe, window, hinge).lyricCanvas.top)
+        val lower = hinge.copy(bounds = IntRect(0, 568, 880, 580))
+        assertEquals(568, local.inWindow(safe, window, lower).lyricCanvas.bottom)
     }
 
     @Test fun shortOuterDisplayKeepsRoomAroundTheCoverAndFiveFullButtons() = with(Density(2.75f)) {
@@ -147,15 +183,20 @@ class PlaybackPanesTest {
                     assertTrue(!panes.collapse.overlaps(it) && it.top >= panes.deck.top)
                     assertTrue(it.bottom < scene.controls.top && it.right < scene.words.left)
                 }
-                assertTrue(scene.words.height >= 96.dp.roundToPx() && scene.words.top >= panes.lyrics.top)
-                assertTrue(scene.words.bottom < scene.footer.top)
+                assertEquals(panes.lyrics, scene.words)
+                assertTrue(scene.footer.top - scene.words.top >= 96.dp.roundToPx())
+                assertTrue(scene.words.contains(scene.footer.center))
+                assertTrue(scene.footer.left >= scene.words.left && scene.footer.right <= scene.words.right)
                 assertEquals(scene.controls.bottom, scene.footer.bottom)
                 val visual = inlineLyricVisuals(scene.words.width.toDp(), scene.words.height.toDp(), scene.lyricAnchor, true)
                 assertFalse(visual.springEnabled || visual.animatedScrollEnabled)
                 val original = calculateAmllLyricVisualParameters(
                     scene.words.width.toDp().value, scene.words.height.toDp().value, reducedMotion = true,
                 )
-                assertEquals(original.copy(alignPosition = scene.lyricAnchor), visual)
+                assertEquals(original.baseFontSizeSp, visual.baseFontSizeSp, 0f)
+                assertEquals(original.subLineFontSizeSp, visual.subLineFontSizeSp, 0f)
+                assertTrue(visual.lineVerticalPaddingDp < original.lineVerticalPaddingDp)
+                assertTrue(visual.minGroupHeightDp >= 48f)
             }
         }
     }

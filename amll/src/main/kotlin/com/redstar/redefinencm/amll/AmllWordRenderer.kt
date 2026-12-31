@@ -1,4 +1,5 @@
 // Android adaptation for RedefineNCM_LSPosed, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
+// Modified 2026-12-31: let the inline player keep upcoming words legible without changing timing.
 /*
  * Copyright (c) 2026 AMLL contributors and RedefineNCM KMP contributors.
  *
@@ -1254,6 +1255,7 @@ internal fun AmllTimedWordLine(
     inactiveWordPositionMs: Long,
     active: Boolean,
     baseFontSizeSp: Float,
+    inactiveOpacity: Float,
     androidPresentation: Boolean,
     maskScale: State<Double>,
     modifier: Modifier = Modifier,
@@ -1610,6 +1612,7 @@ internal fun AmllTimedWordLine(
                     inactiveWordPositionMs = inactiveWordPositionMs,
                     active = active,
                     baseFontSizeSp = baseFontSizeSp,
+                    inactiveOpacity = inactiveOpacity,
                     androidPresentation = androidPresentation,
                     maskAlpha = maskAlphaHolder,
                     modifier = Modifier.then(
@@ -1893,6 +1896,7 @@ private fun AmllWordAtom(
     inactiveWordPositionMs: Long,
     active: Boolean,
     baseFontSizeSp: Float,
+    inactiveOpacity: Float,
     androidPresentation: Boolean,
     maskAlpha: State<AmllMaskAlphaState>,
     modifier: Modifier,
@@ -2003,8 +2007,12 @@ private fun AmllWordAtom(
             active = active,
             androidPresentation = androidPresentation,
         )
-        val brightMaskAlpha = visibleMaskAlpha.brightAlpha.toFloat()
-        val darkMaskAlpha = visibleMaskAlpha.darkAlpha.toFloat()
+        // Timed words use a mask instead of the static group's alpha. Keep the unsung portion
+        // of the active line readable while retaining a clear boundary at the playback clock.
+        val brightMaskAlpha = visibleMaskAlpha.brightAlpha.toFloat().coerceAtLeast(inactiveOpacity)
+        val darkMaskAlpha = visibleMaskAlpha.darkAlpha.toFloat().coerceAtLeast(
+            if (active) inactiveOpacity * 0.6f else inactiveOpacity,
+        )
         // Future and completed atoms have deterministic terminal frames. Subscribing every atom
         // in the song to the playback position forced off-screen canvases to redraw.
         val livePositionMs = if (active || previousActive || emphasisLive) {

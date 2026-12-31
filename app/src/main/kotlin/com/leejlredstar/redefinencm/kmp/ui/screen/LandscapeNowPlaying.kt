@@ -8,11 +8,13 @@
  * Modified 2026-12-29: center the deck and fit low, folded and large-font windows.
  * Modified 2026-12-31: align lyrics and actions to the measured deck within the safe area.
  * Modified 2026-12-31: show the collapse chevron directly on the artwork backdrop.
+ * Modified 2026-12-31: put only the three footer controls above the scrolling lyric surface.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -49,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -87,7 +91,7 @@ internal fun LandscapeNowPlayingLayout(
     hasMedia: Boolean,
     artwork: @Composable (Modifier) -> Unit,
     controls: @Composable (scale: Float, transportHeight: Dp, thumbnail: (@Composable () -> Unit)?) -> Unit,
-    lyrics: @Composable (anchor: Double) -> Unit,
+    lyrics: @Composable (anchor: Double, safeTop: Int, footer: IntRect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
@@ -99,18 +103,20 @@ internal fun LandscapeNowPlayingLayout(
                 else controls(deck.scale, deck.transportHeight) { artwork(Modifier.size(size)) }
             }
         }.single().measure(Constraints(maxWidth = deck.bounds.width, maxHeight = deck.bounds.height))
-        val scene = panes.placeDeck(deck, panel.height, this)
+        val scene = panes.placeDeck(deck, panel.height, this, layoutDirection)
         val cover = scene.cover?.let { rect ->
             subcompose(DeckSlot.Cover) {
                 Box { artwork(Modifier.fillMaxSize()) }
             }.single().measure(Constraints.fixed(rect.width, rect.height))
         }
         val words = subcompose(DeckSlot.Lyrics) {
-            lyrics(scene.lyricAnchor)
+            lyrics(scene.lyricAnchor, panes.lyrics.top - scene.words.top, scene.footer.translate(-scene.words.topLeft))
         }.single().measure(Constraints.fixed(scene.words.width, scene.words.height))
         val footer = subcompose(DeckSlot.Footer) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                // Claim gaps and disabled buttons too: tapping them must never seek the line behind.
+                modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = {}) },
+                horizontalArrangement = Arrangement.spacedBy(LandscapeActionGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LandscapeIconButton(

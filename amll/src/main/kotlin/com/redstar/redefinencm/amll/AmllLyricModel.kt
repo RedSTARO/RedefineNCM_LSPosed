@@ -1,5 +1,5 @@
 // Android adaptation for RedefineNCM_LSPosed, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
-// Modified 2026-12-31: allow a split pane to align the active group with adjacent artwork.
+// Modified 2026-12-31: allow a split pane to set group alignment and spacing independently of type.
 /*
  * Copyright (c) 2026 AMLL contributors and RedefineNCM KMP contributors.
  *
@@ -375,6 +375,10 @@ data class AmllLyricVisualParameters(
     val animatedScrollEnabled: Boolean,
     val transitionDurationMs: Int,
     val alignPosition: Double = 0.35,
+    val androidLineInsetEm: Float = 0.22f,
+    val minGroupHeightDp: Float = 0f,
+    /** Follow with one coordinated spring motion, snapping only on entry or timeline jumps. */
+    val coordinatedScroll: Boolean = false,
 )
 
 fun calculateAmllLyricVisualParameters(

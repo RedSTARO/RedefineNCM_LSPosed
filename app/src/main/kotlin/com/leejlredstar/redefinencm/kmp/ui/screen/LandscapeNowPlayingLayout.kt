@@ -5,14 +5,17 @@
  * Modified 2026-12-29 for LSPosed: fit square, book and tabletop playback windows.
  * Modified 2026-12-31: share the measured artwork and transport axes with the lyric pane.
  * Modified 2026-12-31: reduce the left stack independently of the lyric pane and touch targets.
+ * Modified 2026-12-31: separate the lyric canvas from the safe controls and their hit areas.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leejlredstar.redefinencm.kmp.ui.adaptive.WindowFold
 import com.leejlredstar.redefinencm.kmp.ui.component.ExpressiveLayout
 import com.leejlredstar.redefinencm.kmp.ui.component.PlaybackFold
 import com.leejlredstar.redefinencm.kmp.ui.component.hasExpandedPlaybackWidth
@@ -23,7 +26,34 @@ import kotlin.math.roundToInt
 internal fun canSpreadPlayback(width: Dp, height: Dp): Boolean =
     hasExpandedPlaybackWidth(width) || (width >= 520.dp && width > height)
 
-internal data class LandscapePlayerPanes(val deck: IntRect, val lyrics: IntRect, val collapse: IntRect)
+internal data class LandscapePlayerPanes(
+    val deck: IntRect,
+    val lyrics: IntRect,
+    val collapse: IntRect,
+    val lyricCanvas: IntRect = lyrics,
+)
+
+/** Only the scrolling column can paint under transparent bars. Keep physical pane coordinates. */
+internal fun LandscapePlayerPanes.inWindow(
+    safe: IntRect,
+    drawing: IntRect,
+    fold: WindowFold?,
+): LandscapePlayerPanes {
+    val pane = lyrics.translate(safe.topLeft)
+    var top = if (pane.top == safe.top) minOf(pane.top, drawing.top) else pane.top
+    var bottom = if (pane.bottom == safe.bottom) maxOf(pane.bottom, drawing.bottom) else pane.bottom
+    val hinge = fold?.bounds
+    if (hinge != null && hinge.right > pane.left && hinge.left < pane.right) {
+        if (hinge.bottom <= pane.top) top = maxOf(top, hinge.bottom)
+        if (hinge.top >= pane.bottom) bottom = minOf(bottom, hinge.top)
+    }
+    return LandscapePlayerPanes(
+        deck = deck.translate(safe.topLeft),
+        lyrics = pane,
+        collapse = collapse.translate(safe.topLeft),
+        lyricCanvas = pane.copy(top = top, bottom = bottom),
+    )
+}
 
 /**
  * The deck requires five independent 48dp controls. A book keeps the hinge between columns;
@@ -91,6 +121,7 @@ private fun Density.collapseButtonBounds(pane: IntRect): IntRect {
 }
 
 private const val LeftDeckFactor = 0.88f
+internal val LandscapeActionGap = 8.dp
 
 private val LandscapePlayerPanes.sideBySide get() = deck.right <= lyrics.left
 
@@ -143,6 +174,7 @@ internal fun LandscapePlayerPanes.placeDeck(
     layout: LandscapeDeck,
     controlsHeight: Int,
     density: Density,
+    direction: LayoutDirection = LayoutDirection.Ltr,
 ): LandscapePlacement = with(density) {
     val bounds = layout.bounds
     val coverSize = if (layout.thumbnail == null) {
@@ -161,16 +193,15 @@ internal fun LandscapePlayerPanes.placeDeck(
 
     // Tabletop panes have independent vertical axes. Never reach through the hinge.
     val footerBottom = if (sideBySide) bottom else lyrics.bottom - 4.dp.roundToPx()
-    val footer = lyrics.copy(top = footerBottom - layout.transportHeight.roundToPx(), bottom = footerBottom)
-    val hero = cover.takeIf { sideBySide }
-    val words = lyrics.copy(
-        // Use the extra headroom for preceding lines rather than shrinking the lyric type with the cover.
-        top = if (hero != null) maxOf(lyrics.top, hero.top - footer.height) else lyrics.top,
-        bottom = footer.top - 4.dp.roundToPx(),
-    )
-    // Leave space for a preceding line even on short phones with a very small cover.
-    val anchor = if (hero == null) 0.5 else {
-        ((hero.center.y - words.top).toDouble() / words.height).coerceIn(0.33, 0.5)
-    }
-    LandscapePlacement(cover, controls, words, footer, anchor)
+    val footerWidth = 3 * ExpressiveLayout.MinimumTouchTarget.roundToPx() + 2 * LandscapeActionGap.roundToPx()
+    val x = if (direction == LayoutDirection.Ltr) lyrics.right - footerWidth else lyrics.left
+    val footer = IntRect(x, footerBottom - layout.transportHeight.roundToPx(), x + footerWidth, footerBottom)
+
+    // Pin the active group in the unobstructed reading area, then map it into the *full* canvas.
+    // Moving the window edge or adding a status bar must not move the group off the cover axis.
+    val readingHeight = footer.top - lyrics.top
+    val ideal = cover?.takeIf { sideBySide }?.center?.y ?: (lyrics.top + readingHeight / 2)
+    val focusY = ideal.coerceIn(lyrics.top + readingHeight / 3, lyrics.top + readingHeight / 2)
+    val anchor = (focusY - lyricCanvas.top).toDouble() / lyricCanvas.height
+    LandscapePlacement(cover, controls, lyricCanvas, footer, anchor)
 }

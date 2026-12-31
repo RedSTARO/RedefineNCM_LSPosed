@@ -5,7 +5,7 @@
  * Modified 2026-12-15 for LSPosed: use host media, artwork and callbacks instead of KMP services.
  * Modified 2026-12-26: keep the native player action in the header without module settings.
  * Modified 2026-12-29: reflow the deck around real folds and keep its scroll state on resize.
- * Modified 2026-12-31: keep inline lyrics and both action rows inside a shared safe viewport.
+ * Modified 2026-12-31: extend the lyric canvas to the window edges independently of safe controls.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -27,11 +27,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -176,7 +179,8 @@ internal fun NowPlayingScreen(
         )
         val full = IntRect(0, 0, safePane.width, safePane.height)
         val safeOrigin = IntOffset(left, top)
-        val fold = LocalWindowFold.current?.let { PlaybackFold(it, safeOrigin) }
+        val windowFold = LocalWindowFold.current
+        val fold = windowFold?.let { PlaybackFold(it, safeOrigin) }
         val landscape = if (lyricsEnabled) landscapePlayerPanes(full, density, fold, wideWindow) else null
         val (artPane, controlPane) = nowPlayingPanes(full, density, fold, wideWindow)
         val layout = nowPlayingReflowLayout(full, landscape?.lyrics ?: artPane, landscape?.deck ?: controlPane, density)
@@ -194,16 +198,20 @@ internal fun NowPlayingScreen(
             val backdropArtwork = rememberDisplayedAmllPalette(loadedPalette, keepWhileLoading = !reducedMotion)
             val deckAccent = backdropArtwork.accent ?: DarkColors.primaryContainer
             val darkPalette = remember(deckAccent) { buildContentAccentPalette(deckAccent, DarkColors) }
-            // Only the backdrop spans the system bars; both columns share the same safe origin.
             AmllArtworkBackdrop(
                 colors = backdropArtwork.backdrop,
                 animate = nowPlaying.isPlaying && loadedPalette?.hasArtwork == true,
                 reducedMotion = reducedMotion,
                 modifier = Modifier.matchParentSize(),
             )
+            // A desktop caption or IME is opaque. Status and gesture bars are artwork-backed.
+            val blocked = WindowInsets.captionBar.union(WindowInsets.ime)
+            val drawing = safePane.copy(
+                top = blocked.getTop(density),
+                bottom = constraints.maxHeight - blocked.getBottom(density),
+            )
             LandscapeNowPlayingLayout(
-                panes = landscape,
-                modifier = Modifier.inPlaybackPane(safePane),
+                panes = landscape.inWindow(safePane, drawing, windowFold),
                 player = player,
                 onBack = onBack,
                 onOpenLyrics = onOpenLyrics,
@@ -236,7 +244,7 @@ internal fun NowPlayingScreen(
                         },
                     )
                 },
-                lyrics = { anchor ->
+                lyrics = { anchor, safeTop, footer ->
                     LandscapeNowPlayingLyrics(
                         player = player,
                         mediaId = media?.id,
@@ -244,6 +252,8 @@ internal fun NowPlayingScreen(
                         reducedMotion = reducedMotion,
                         palette = darkPalette,
                         anchor = anchor,
+                        safeTop = safeTop,
+                        footer = footer,
                         plainLyrics = plainLyrics,
                     )
                 },
