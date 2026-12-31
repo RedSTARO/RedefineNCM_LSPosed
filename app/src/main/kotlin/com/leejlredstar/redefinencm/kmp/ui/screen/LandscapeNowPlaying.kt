@@ -7,6 +7,7 @@
  * Modified 2026-12-26: expose the native player directly, without a settings menu.
  * Modified 2026-12-29: center the deck and fit low, folded and large-font windows.
  * Modified 2026-12-31: align lyrics and actions to the measured deck within the safe area.
+ * Modified 2026-12-31: show the collapse chevron directly on the artwork backdrop.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +69,6 @@ import com.leejlredstar.redefinencm.kmp.ui.component.formatPlaybackClock
 import com.leejlredstar.redefinencm.kmp.ui.component.rememberSeekDragState
 import com.leejlredstar.redefinencm.kmp.ui.icon.AppIcons
 import com.leejlredstar.redefinencm.kmp.ui.icon.LandscapePlayerIcons
-import com.leejlredstar.redefinencm.kmp.ui.theme.ContentAccentPalette
 
 private val PlayerWhite = Color.White
 private val SecondaryWhite = Color.White.copy(alpha = 0.78f)
@@ -75,6 +76,7 @@ private val PlayerButtonSize = ExpressiveLayout.MinimumTouchTarget
 private enum class DeckSlot { Controls, Cover, Lyrics, Footer, Collapse }
 
 /** Measure controls first so long text and window changes need no second frame to align lyrics. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LandscapeNowPlayingLayout(
     panes: LandscapePlayerPanes,
@@ -83,7 +85,6 @@ internal fun LandscapeNowPlayingLayout(
     onOpenLyrics: () -> Unit,
     scroll: ScrollState,
     hasMedia: Boolean,
-    palette: ContentAccentPalette,
     artwork: @Composable (Modifier) -> Unit,
     controls: @Composable (scale: Float, transportHeight: Dp, thumbnail: (@Composable () -> Unit)?) -> Unit,
     lyrics: @Composable (anchor: Double) -> Unit,
@@ -139,7 +140,13 @@ internal fun LandscapeNowPlayingLayout(
             }
         }.single().measure(Constraints.fixed(scene.footer.width, scene.footer.height))
         val collapse = subcompose(DeckSlot.Collapse) {
-            CollapsePlayerButton(onClick = onBack, palette = palette, tight = true)
+            LandscapeIconButton(
+                icon = AppIcons.KeyboardArrowDown,
+                label = strings.collapsePlayer,
+                onClick = onBack,
+                enabled = true,
+                size = IconButtonDefaults.mediumIconSize,
+            )
         }.single().measure(Constraints.fixed(panes.collapse.width, panes.collapse.height))
         layout(constraints.maxWidth, constraints.maxHeight) {
             scene.cover?.let { cover?.place(it.topLeft) }

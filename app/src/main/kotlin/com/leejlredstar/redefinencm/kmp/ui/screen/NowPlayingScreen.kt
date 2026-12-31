@@ -209,7 +209,6 @@ internal fun NowPlayingScreen(
                 onOpenLyrics = onOpenLyrics,
                 scroll = controlsScroll,
                 hasMedia = nowPlaying.hasMedia,
-                palette = darkPalette,
                 artwork = { modifier ->
                     NowPlayingArtwork(
                         player = player,
@@ -538,7 +537,7 @@ private fun NowPlayingTopBar(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun CollapsePlayerButton(
+private fun CollapsePlayerButton(
     onClick: () -> Unit,
     palette: ContentAccentPalette,
     tight: Boolean,

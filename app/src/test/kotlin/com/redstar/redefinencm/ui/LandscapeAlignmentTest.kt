@@ -37,7 +37,7 @@ class LandscapeAlignmentTest {
     private val position = mutableStateOf<Long?>(6_000L)
     private val actions = mutableListOf<Pair<Action, Long?>>()
 
-    private fun render(fontScale: Float = 1f) {
+    private fun render(fontScale: Float = 1f, onClose: () -> Unit = {}) {
         val selection = Selection(1, 1, "test")
         val track = TrackSnapshot(selection, Sample(
             Media("test", "Night Crossing", "Northbound", 60_000), 1,
@@ -51,7 +51,7 @@ class LandscapeAlignmentTest {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
                 RedefineNCMTheme {
                     PlayerScreen(track, cover, words, position, fullLyrics = false, motion = false,
-                        showLyrics = true, onFullLyrics = {}, onClose = {}, onRetry = {}, onOriginal = {},
+                        showLyrics = true, onFullLyrics = {}, onClose = onClose, onRetry = {}, onOriginal = {},
                         onAction = { _, action, target -> actions += action to target })
                 }
             }
@@ -60,6 +60,20 @@ class LandscapeAlignmentTest {
 
     private fun bounds(label: String) = compose.onNodeWithContentDescription(label)
         .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+
+    @Test fun unfilledChevronKeepsItsFullTouchTargetAndOnlyClosesThePlayer() {
+        var closes = 0
+        render { closes++ }
+        val button = bounds("收起播放页")
+        assertEquals(48f, button.width, 1f)
+        assertEquals(48f, button.height, 1f)
+        assertTrue(button.right <= bounds("Night Crossing 的封面").left)
+        compose.onNodeWithContentDescription("收起播放页").performTouchInput { click() }
+        compose.runOnIdle {
+            assertEquals(1, closes)
+            assertTrue(actions.isEmpty())
+        }
+    }
 
     @Test fun artworkAndCurrentLineShareAnAxisAndAllActionsShareAnother() {
         render()
