@@ -247,13 +247,19 @@ class HostPlayerButtonsTest {
         assertTrue(calls.isEmpty())
     }
 
-    private fun checkIsland() {
+    private fun checkIsland(compact: Boolean = false) {
         operator.isStar = true
         control.playMode = 2
         val nodes = mount(lyrics = true)
         val labels = listOf("已喜欢", "播放队列", "评论", "随机播放")
         val bounds = labels.map { nodes.node(it).boundsInRoot }
         assertTrue(bounds.zipWithNext().all { (a, b) -> a.right <= b.left && a.center.y == b.center.y })
+        // d35a420: the action strip is separate from the playback card, not four small icons in it.
+        bounds.forEach { assertEquals(if (compact) 48f else 56f, it.height, 1f) }
+        if (!compact) {
+            assertTrue(bounds.all { it.width > 56f })
+            assertTrue(bounds.zipWithNext().all { (a, b) -> b.left - a.right <= 3f })
+        }
         assertEquals(ToggleableState.On, nodes.node("已喜欢").config[SemanticsProperties.ToggleableState])
         assertEquals(Role.Button, nodes.node("随机播放").config[SemanticsProperties.Role])
         checkNotNull(nodes.node("随机播放").config[SemanticsActions.OnLongClick].action)()
@@ -269,7 +275,10 @@ class HostPlayerButtonsTest {
     @Test fun lyricsIslandUsesKmpOrderAndLyricSourceArguments() = checkIsland()
 
     @Test @Config(qualifiers = "zh-rCN-w320dp-h680dp-port-mdpi")
-    fun compactLyricsIslandUsesTheSameOrderAndActions() = checkIsland()
+    fun compactLyricsIslandUsesTheSameOrderAndActions() = checkIsland(compact = true)
+
+    @Test @Config(qualifiers = "zh-rCN-w608dp-h860dp-port-mdpi")
+    fun unfoldedPortraitLyricsKeepTheConnectedIsland() = checkIsland()
 
     @Test fun displayedControlsFollowTheStoreAndResourceRulesInsteadOfLocalToggles() {
         val initial = state()

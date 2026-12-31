@@ -1,5 +1,6 @@
 // RedefineNCM_KMP@8c2cc52 (ui/icon/AppIcons.kt) — LSPosed Android port, 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-29: original rounded player glyphs shared by the deck and AMLL.
+// Modified 2026-12-31: isolate the original portrait AMLL glyphs from the shared player set.
 package com.leejlredstar.redefinencm.kmp.ui.icon
 
 import androidx.compose.ui.graphics.Color
@@ -10,6 +11,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.group
 import androidx.compose.ui.unit.dp
+import com.redstar.redefinencm.PlayMode
 
 /**
  * 播放控件使用独立绘制的 24 单位矢量图。其余 symbol() 路径来自
@@ -200,6 +202,74 @@ object AppIcons {
     val QrCode2: ImageVector by lazy {
         symbol("QrCode2", "M520-120v-80h80v80h-80Zm-80-80v-200h80v200h-80Zm320-120v-160h80v160h-80Zm-80-160v-80h80v80h-80Zm-480 80v-80h80v80h-80Zm-80-80v-80h80v80h-80Zm360-280v-80h80v80h-80ZM180-660h120v-120H180v120Zm-60 60v-240h240v240H120Zm60 420h120v-120H180v120Zm-60 60v-240h240v240H120Zm540-540h120v-120H660v120Zm-60 60v-240h240v240H600Zm80 480v-120h-80v-80h160v120h80v80H680ZM520-400v-80h160v80H520Zm-160 0v-80h-80v-80h240v80h-80v80h-80Zm40-200v-160h80v80h80v80H400Zm-190-90v-60h60v60h-60Zm0 480v-60h60v60h-60Zm480-480v-60h60v60h-60Z")
     }
+}
+
+/** Material Symbols and classic paths from d35a420, exclusive to the portrait lyric island. */
+internal object PortraitIslandIcons {
+    fun playMode(mode: PlayMode?): ImageVector = when (mode) {
+        PlayMode.LIST_LOOP, null -> Repeat
+        PlayMode.SHUFFLE -> Shuffle
+        PlayMode.SINGLE_LOOP -> RepeatOne
+        PlayMode.AI -> HeartPulse
+        PlayMode.FOCUS -> CenterFocus
+        PlayMode.SEQUENTIAL -> PlaylistPlay
+        PlayMode.INFINITE -> Infinite
+    }
+
+    val KeyboardArrowDown: ImageVector by lazy {
+        symbol("KeyboardArrowDown", "M480-344 240-584l56-56 184 184 184-184 56 56-240 240Z")
+    }
+    val PlayArrow: ImageVector by lazy {
+        symbol("PlayArrow", "M320-200v-560l440 280-440 280Z")
+    }
+    val Pause: ImageVector by lazy {
+        symbol("Pause", "M560-200v-560h160v560H560Zm-320 0v-560h160v560H240Z")
+    }
+    val Shuffle: ImageVector by lazy {
+        symbol("Shuffle", "M560-160v-80h104L537-367l57-57 126 126v-102h80v240H560Zm-344 0-56-56 504-504H560v-80h240v240h-80v-104L216-160Zm151-377L160-744l56-56 207 207-56 56Z")
+    }
+    val Repeat: ImageVector by lazy {
+        classic("Repeat", "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z")
+    }
+    val RepeatOne: ImageVector by lazy {
+        classic("RepeatOne", "M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zM13 15V9h-1l-2 1v1h1.5v4z")
+    }
+    val HeartPulse: ImageVector by lazy {
+        outlined("HeartPulse", "M12 20s-9-5.7-9-11a4.5 4.5 0 0 1 9-1a4.5 4.5 0 0 1 9 1c0 5.3-9 11-9 11z M8 12h2l1.25-2 1.5 4 1.25-2H16")
+    }
+    val CenterFocus: ImageVector by lazy {
+        classic("CenterFocus", "M3 9V3h6v2H5v4zm12-6h6v6h-2V5h-4zm6 12v6h-6v-2h4v-4zm-12 6H3v-6h2v4h4zm3-13a4 4 0 1 1 0 8 4 4 0 0 1 0-8z")
+    }
+    val PlaylistPlay: ImageVector by lazy {
+        classic("PlaylistPlay", "M3 6h13v2H3zm0 4h13v2H3zm0 4h8v2H3zm11-1l7 4-7 4v-8z", autoMirror = true)
+    }
+    val Infinite: ImageVector by lazy {
+        outlined("Infinite", "M12 12C10 9.5 8.7 7.5 6.5 7.5a4.5 4.5 0 0 0 0 9c2.2 0 3.5-2 5.5-4.5s3.3-4.5 5.5-4.5a4.5 4.5 0 0 1 0 9c-2.2 0-3.5-2-5.5-4.5z")
+    }
+    val QueueMusic: ImageVector by lazy {
+        symbol("QueueMusic", "M640-160q-50 0-85-35t-35-85q0-50 35-85t85-35q11 0 21 1.5t19 6.5v-328h200v80H760v360q0 50-35 85t-85 35ZM120-320v-80h320v80H120Zm0-160v-80h480v80H120Zm0-160v-80h480v80H120Z", autoMirror = true)
+    }
+    val Comment: ImageVector by lazy {
+        symbol("Comment", "M240-400h480v-80H240v80Zm0-120h480v-80H240v80Zm0-120h480v-80H240v80Zm-80 400q-33 0-56.5-23.5T80-320v-480q0-33 23.5-56.5T160-880h640q33 0 56.5 23.5T880-800v720L720-240H160Z", autoMirror = true)
+    }
+    val Favorite: ImageVector by lazy {
+        symbol("Favorite", "m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Z")
+    }
+    val FavoriteBorder: ImageVector by lazy {
+        symbol("FavoriteBorder", "m480-120-58-52q-101-91-167-157T150-447.5Q111-500 95.5-544T80-634q0-94 63-157t157-63q52 0 99 22t81 62q34-40 81-62t99-22q94 0 157 63t63 157q0 46-15.5 90T810-447.5Q771-395 705-329T538-172l-58 52Zm0-108q96-86 158-147.5t98-107q36-45.5 50-81t14-70.5q0-60-40-100t-100-40q-47 0-87 26.5T518-680h-76q-15-41-55-67.5T300-774q-60 0-100 40t-40 100q0 35 14 70.5t50 81q36 45.5 98 107T480-228Zm0-273Z")
+    }
+    val SkipPrevious: ImageVector by lazy {
+        classic("SkipPrevious", "M6 6h2v12H6zm3.5 6l8.5 6V6z", autoMirror = true)
+    }
+    val SkipNext: ImageVector by lazy {
+        classic("SkipNext", "M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z", autoMirror = true)
+    }
+
+    private fun outlined(name: String, pathData: String): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).apply {
+            addPath(pathData = addPathNodes(pathData), stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        }.build()
 }
 
 /**

@@ -8,6 +8,7 @@
  * From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15.
  * Modified 2026-12-29: separate the lyric viewport and persistent controls on spacious windows.
  * Modified 2026-12-31: remove the unused inline navigation bar extension.
+ * Modified 2026-12-31: keep the original floating island on portrait lyric pages.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.leejlredstar.redefinencm.kmp.ui.amll
@@ -122,6 +123,7 @@ internal fun NativeAmllScreen(
     ) {
         val windowWidth = maxWidth
         val windowHeight = maxHeight
+        val portrait = windowWidth < windowHeight
         AmllArtworkBackdrop(
             colors = artwork.backdrop,
             animate = isActive && isPlaying && loadedArtwork?.hasArtwork == true,
@@ -147,9 +149,9 @@ internal fun NativeAmllScreen(
                 } else {
                     0
                 }
-                // Keep the action pane in place while the next song is loading or needs a retry.
+                // A flat portrait tablet still uses the floating island. A separating fold wins.
                 val (lyricPane, controlsPane) = nativeAmllPanes(
-                    full, density, fold, canSpreadPlayback(windowWidth, windowHeight),
+                    full, density, fold, !portrait && canSpreadPlayback(windowWidth, windowHeight),
                 )
                 val sharedPane = lyricPane == controlsPane
                 val lyricViewport = amllLyricViewport(lyricPane, statusBarOverlap, fold)
@@ -258,6 +260,7 @@ internal fun NativeAmllScreen(
                 Box(Modifier.inPlaybackPane(controlsPane)) {
                     AutoHideMiniPlayerController(
                         modifier = Modifier.align(Alignment.BottomCenter).heightIn(max = islandLimit).fillMaxSize(),
+                        portraitIsland = portrait && sharedPane,
                         dedicatedPane = !sharedPane,
                         compact = layout.compactIsland,
                         expandedState = islandVisible,

@@ -9,13 +9,28 @@ import androidx.compose.ui.unit.dp
 import com.leejlredstar.redefinencm.kmp.ui.component.playModeIcon
 import com.leejlredstar.redefinencm.kmp.ui.icon.AppIcons
 import com.leejlredstar.redefinencm.kmp.ui.icon.LandscapePlayerIcons
+import com.leejlredstar.redefinencm.kmp.ui.icon.PortraitIslandIcons
 import org.junit.Assert.*
 import org.junit.Test
 
 class PlayerGlyphTest {
     private fun ImageVector.drawing() = root[0] as VectorGroup
 
-    @Test fun lyricControlsUseOneGridAndRoundedStrokes() {
+    @Test fun portraitIslandRetainsItsOriginalSymbolsAndModeMapping() {
+        with(PortraitIslandIcons) {
+            for (icon in listOf(KeyboardArrowDown, PlayArrow, Pause, Favorite, FavoriteBorder, QueueMusic, Comment)) {
+                assertEquals(960f, icon.viewportWidth, 0f)
+                assertEquals(960f, icon.drawing().translationY, 0f)
+            }
+            assertTrue(SkipPrevious.root[0] is VectorPath && SkipNext.root[0] is VectorPath)
+            for (mode in PlayMode.entries) {
+                assertEquals(playModeIcon(mode).name, playMode(mode).name)
+                assertNotSame(playModeIcon(mode), playMode(mode))
+            }
+        }
+    }
+
+    @Test fun sharedPlayerControlsUseOneGridAndRoundedStrokes() {
         val controls = with(AppIcons) {
             listOf(PlayArrow, Pause, SkipPrevious, SkipNext, Favorite, FavoriteBorder,
                 QueueMusic, Comment, FormatQuote, KeyboardArrowDown, Refresh)

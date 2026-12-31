@@ -1,6 +1,7 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-16: route both action rows to the host's playback controls.
 // Modified 2026-12-29: use a persistent, centered console in a dedicated playback pane.
+// Modified 2026-12-31: restore the d35a420 portrait island without changing the wide console.
 package com.leejlredstar.redefinencm.kmp.ui.component
 
 import android.view.accessibility.AccessibilityManager
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +48,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ButtonGroupDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -99,6 +107,7 @@ import com.leejlredstar.redefinencm.kmp.i18n.strings
 import com.leejlredstar.redefinencm.kmp.player.MediaInfo
 import com.leejlredstar.redefinencm.kmp.player.PlatformPlayer
 import com.leejlredstar.redefinencm.kmp.ui.icon.AppIcons
+import com.leejlredstar.redefinencm.kmp.ui.icon.PortraitIslandIcons
 import com.leejlredstar.redefinencm.kmp.ui.theme.ContentAccentPalette
 import kotlinx.coroutines.delay
 import kotlin.math.abs
@@ -111,6 +120,7 @@ internal fun AutoHideMiniPlayerController(
     lyricArtworkPalette: ContentAccentPalette,
     expandedState: MutableState<Boolean?>,
     controlsScroll: ScrollState,
+    portraitIsland: Boolean,
     dedicatedPane: Boolean,
     compact: Boolean,
     modifier: Modifier = Modifier,
@@ -181,6 +191,8 @@ internal fun AutoHideMiniPlayerController(
     // Keep the host transparent. An opaque fill in this box shows around the rounded panel
     // inside NativeAmllScreen while AnimatedContent scales between states.
     ControllerPane(modifier, media, dedicatedPane, compact) { adaptive ->
+        // The original island switches layout by pane size, not by the scroll host's height.
+        val compactControls = if (portraitIsland) compact else adaptive
         AnimatedContent(
             targetState = visible,
             modifier = Modifier
@@ -208,7 +220,8 @@ internal fun AutoHideMiniPlayerController(
                         hasPosition = hasPosition,
                         accentPalette = accentPalette,
                         forceOpaqueSurfaces = forceOpaqueSurfaces,
-                        compact = adaptive,
+                        portraitIsland = portraitIsland,
+                        compact = compactControls,
                         seekInteractionSource = seekInteractionSource,
                         modifier = Modifier.verticalScroll(controlsScroll),
                         onReveal = ::reveal,
@@ -245,7 +258,7 @@ internal fun AutoHideMiniPlayerController(
                         onTogglePlayPause = if (nowPlaying.canToggle) player::togglePlayPause else null,
                         onPrevious = if (nowPlaying.canPrevious) player::seekToPrevious else null,
                         onNext = if (nowPlaying.canNext) player::seekToNext else null,
-                        fillHostWidth = collapsedHostFillsWidth || adaptive,
+                        fillHostWidth = collapsedHostFillsWidth || compactControls,
                         reducedMotion = reducedMotion,
                     )
                 }
@@ -353,6 +366,7 @@ private fun FullLyricControlConsole(
     hasPosition: Boolean,
     accentPalette: ContentAccentPalette,
     forceOpaqueSurfaces: Boolean,
+    portraitIsland: Boolean,
     compact: Boolean,
     seekInteractionSource: MutableInteractionSource,
     modifier: Modifier,
@@ -363,29 +377,244 @@ private fun FullLyricControlConsole(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
 ) {
-    Surface(
-        modifier = modifier.padding(horizontal = if (compact) 8.dp else 16.dp)
-            .widthIn(max = 620.dp).fillMaxWidth(),
-        shape = RoundedCornerShape(if (compact) 22.dp else 28.dp),
-        color = accentPalette.container.copy(alpha = if (forceOpaqueSurfaces) 1f else 0.92f),
-        contentColor = accentPalette.onContainer,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            ExpandedPlaybackCard(
-                nowPlaying = nowPlaying,
-                occurrence = occurrence,
-                hasPosition = hasPosition,
-                accentPalette = accentPalette,
-                compact = compact,
-                seekInteractionSource = seekInteractionSource,
-                onReveal = onReveal,
-                onCollapse = onCollapse,
-                onSeek = onSeek,
-                onPrevious = onPrevious,
-                onPlayPause = onPlayPause,
-                onNext = onNext,
+    val card: @Composable () -> Unit = {
+        ExpandedPlaybackCard(
+            nowPlaying = nowPlaying,
+            occurrence = occurrence,
+            hasPosition = hasPosition,
+            accentPalette = accentPalette,
+            portraitIsland = portraitIsland,
+            compact = compact,
+            seekInteractionSource = seekInteractionSource,
+            onReveal = onReveal,
+            onCollapse = onCollapse,
+            onSeek = onSeek,
+            onPrevious = onPrevious,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+        )
+    }
+    if (portraitIsland) {
+        Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = if (compact) 8.dp else 16.dp, vertical = if (compact) 4.dp else 8.dp)
+                    .widthIn(max = 620.dp).fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = accentPalette.container.copy(alpha = if (forceOpaqueSurfaces) 1f else 0.94f),
+                contentColor = accentPalette.onContainer,
+                content = card,
             )
-            IslandActions(player, accentPalette, onReveal, compact)
+            PortraitIslandActions(player, accentPalette, forceOpaqueSurfaces, compact, onReveal)
+        }
+    } else {
+        Surface(
+            modifier = modifier.padding(horizontal = if (compact) 8.dp else 16.dp)
+                .widthIn(max = 620.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(if (compact) 22.dp else 28.dp),
+            color = accentPalette.container.copy(alpha = if (forceOpaqueSurfaces) 1f else 0.92f),
+            contentColor = accentPalette.onContainer,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                card()
+                IslandActions(player, accentPalette, onReveal, compact)
+            }
+        }
+    }
+}
+
+// Portrait AMLL island: preserve the separate action strip and its press animation (d35a420).
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PortraitIslandActions(
+    player: PlatformPlayer,
+    accentPalette: ContentAccentPalette,
+    forceOpaqueSurfaces: Boolean,
+    compact: Boolean,
+    onReveal: () -> Unit,
+) {
+    val isFavorite = player.isFavorite
+    // Both island layouts restart the idle timer, but only the host changes the state.
+    val onFavorite: (Boolean) -> Unit = { onReveal(); player.favorite() }
+    val onQueue = { onReveal(); player.openQueue() }
+    val onComments = { onReveal(); player.openComments() }
+    val actionContainer = accentPalette.quietContainer.copy(
+        alpha = if (forceOpaqueSurfaces) 1f else 0.94f,
+    )
+    // Disabled controls must dim from the dark island's foreground, not the app theme.
+    val disabledActionInk = accentPalette.onQuietContainer.copy(alpha = 0.38f)
+    val toggleContainer = if (compact) Color.Transparent else actionContainer
+    val toggleColors = IconButtonDefaults.filledIconToggleButtonColors(
+        containerColor = toggleContainer,
+        contentColor = accentPalette.onQuietContainer,
+        disabledContainerColor = toggleContainer,
+        disabledContentColor = disabledActionInk,
+        checkedContainerColor = accentPalette.container,
+        checkedContentColor = accentPalette.onContainer,
+    )
+    if (compact) {
+        val actionColors = IconButtonDefaults.iconButtonColors(
+            contentColor = accentPalette.onQuietContainer,
+            disabledContentColor = disabledActionInk,
+        )
+        Surface(
+            modifier = Modifier.padding(horizontal = 8.dp).widthIn(max = 620.dp).fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            color = actionContainer,
+            contentColor = accentPalette.onQuietContainer,
+        ) {
+            FlowRow(horizontalArrangement = Arrangement.SpaceEvenly) {
+                FilledIconToggleButton(
+                    checked = isFavorite,
+                    onCheckedChange = onFavorite,
+                    enabled = player.canFavorite,
+                    modifier = Modifier.size(48.dp),
+                    colors = toggleColors,
+                ) {
+                    Icon(
+                        if (isFavorite) PortraitIslandIcons.Favorite else PortraitIslandIcons.FavoriteBorder,
+                        contentDescription = if (isFavorite) strings.liked else strings.like,
+                    )
+                }
+                IconButton(
+                    onClick = onQueue,
+                    enabled = player.canOpenQueue,
+                    modifier = Modifier.size(48.dp),
+                    colors = actionColors,
+                ) {
+                    Icon(PortraitIslandIcons.QueueMusic, contentDescription = strings.queue)
+                }
+                IconButton(
+                    onClick = onComments,
+                    enabled = player.canComment,
+                    modifier = Modifier.size(48.dp),
+                    colors = actionColors,
+                ) {
+                    Icon(PortraitIslandIcons.Comment, contentDescription = strings.comments)
+                }
+                PlayModeButton(
+                    player = player,
+                    icon = PortraitIslandIcons.playMode(player.playMode),
+                    onReveal = onReveal,
+                    modifier = Modifier.size(48.dp),
+                    colors = toggleColors,
+                )
+            }
+        }
+        return
+    }
+    // The original connecting ends and press motion, in the quieter lyrics palette.
+    val favoriteInteraction = remember { MutableInteractionSource() }
+    val queueInteraction = remember { MutableInteractionSource() }
+    val commentsInteraction = remember { MutableInteractionSource() }
+    val shuffleInteraction = remember { MutableInteractionSource() }
+    val actionColors = IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = actionContainer,
+        contentColor = accentPalette.onQuietContainer,
+        disabledContainerColor = actionContainer,
+        disabledContentColor = disabledActionInk,
+    )
+    // The overload with overflow builds its own buttons with global theme colors.
+    // Keep the lyric palette by supplying these four buttons directly.
+    @Suppress("DEPRECATION")
+    ButtonGroup(
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .widthIn(max = 620.dp)
+            .fillMaxWidth()
+            .height(56.dp),
+        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+    ) {
+        // The inner corners of a connected group: small, so the joins read as one strip.
+        val joinShape = RoundedCornerShape(8.dp)
+        FilledIconToggleButton(
+            checked = isFavorite,
+            onCheckedChange = onFavorite,
+            enabled = player.canFavorite,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .animateWidth(favoriteInteraction),
+            shape = ButtonGroupDefaults.connectedLeadingButtonShape,
+            interactionSource = favoriteInteraction,
+            colors = toggleColors,
+        ) {
+            Icon(
+                imageVector = if (isFavorite) PortraitIslandIcons.Favorite else PortraitIslandIcons.FavoriteBorder,
+                contentDescription = if (isFavorite) strings.liked else strings.like,
+            )
+        }
+        FilledTonalIconButton(
+            onClick = onQueue,
+            enabled = player.canOpenQueue,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .animateWidth(queueInteraction),
+            shape = joinShape,
+            interactionSource = queueInteraction,
+            colors = actionColors,
+        ) {
+            Icon(PortraitIslandIcons.QueueMusic, contentDescription = strings.queue)
+        }
+        FilledTonalIconButton(
+            onClick = onComments,
+            enabled = player.canComment,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .animateWidth(commentsInteraction),
+            shape = joinShape,
+            interactionSource = commentsInteraction,
+            colors = actionColors,
+        ) {
+            Icon(PortraitIslandIcons.Comment, contentDescription = strings.comments)
+        }
+        PlayModeButton(
+            player = player,
+            icon = PortraitIslandIcons.playMode(player.playMode),
+            onReveal = onReveal,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .animateWidth(shuffleInteraction),
+            shape = ButtonGroupDefaults.connectedTrailingButtonShape,
+            interactionSource = shuffleInteraction,
+            colors = toggleColors,
+        )
+    }
+}
+
+@Composable
+private fun PortraitIslandTransport(
+    nowPlaying: NowPlayingUiState,
+    accentPalette: ContentAccentPalette,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+) {
+    val isPlaying = nowPlaying.isPlaying
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)) {
+        if (nowPlaying.canPrevious) IconButton(onClick = onPrevious, modifier = Modifier.size(48.dp)) {
+            Icon(PortraitIslandIcons.SkipPrevious, contentDescription = strings.previous)
+        }
+        if (nowPlaying.canToggle) FilledIconButton(
+            onClick = onPlayPause,
+            modifier = Modifier.size(48.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = accentPalette.accent,
+                contentColor = accentPalette.onAccent,
+                disabledContainerColor = accentPalette.accent.copy(alpha = 0.12f),
+                disabledContentColor = accentPalette.onAccent.copy(alpha = 0.38f),
+            ),
+        ) {
+            Icon(
+                imageVector = if (isPlaying) PortraitIslandIcons.Pause else PortraitIslandIcons.PlayArrow,
+                contentDescription = if (isPlaying) strings.pause else strings.play,
+            )
+        }
+        if (nowPlaying.canNext) IconButton(onClick = onNext, modifier = Modifier.size(48.dp)) {
+            Icon(PortraitIslandIcons.SkipNext, contentDescription = strings.next)
         }
     }
 }
@@ -437,6 +666,7 @@ private fun ExpandedPlaybackCard(
     occurrence: Long,
     hasPosition: Boolean,
     accentPalette: ContentAccentPalette,
+    portraitIsland: Boolean,
     compact: Boolean,
     seekInteractionSource: MutableInteractionSource,
     onReveal: () -> Unit,
@@ -486,7 +716,8 @@ private fun ExpandedPlaybackCard(
         )
     }
     val transport: @Composable () -> Unit = {
-        IslandTransportButtons(nowPlaying, onPrevious, onPlayPause, onNext)
+        if (portraitIsland) PortraitIslandTransport(nowPlaying, accentPalette, onPrevious, onPlayPause, onNext)
+        else IslandTransportButtons(nowPlaying, onPrevious, onPlayPause, onNext)
     }
     val titleRow: @Composable () -> Unit = {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -509,7 +740,8 @@ private fun ExpandedPlaybackCard(
                 }
             }
             IconButton(onClick = onCollapse, modifier = Modifier.size(48.dp)) {
-                Icon(AppIcons.KeyboardArrowDown, contentDescription = strings.collapsePlaybackControls)
+                Icon(if (portraitIsland) PortraitIslandIcons.KeyboardArrowDown else AppIcons.KeyboardArrowDown,
+                    contentDescription = strings.collapsePlaybackControls)
             }
         }
     }

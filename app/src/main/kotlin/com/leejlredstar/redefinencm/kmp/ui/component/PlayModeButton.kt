@@ -44,6 +44,7 @@ internal fun PlayModeButton(
     shape: Shape = CircleShape,
     iconSize: Dp = 24.dp,
     interactionSource: MutableInteractionSource? = null,
+    icon: ImageVector = playModeIcon(player.playMode),
     onReveal: () -> Unit = {},
 ) {
     val enabled = player.canChangeMode
@@ -78,7 +79,7 @@ internal fun PlayModeButton(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = playModeIcon(mode),
+                imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(iconSize),
                 tint = ink,
