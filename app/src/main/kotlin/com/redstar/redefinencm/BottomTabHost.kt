@@ -2,7 +2,7 @@ package com.redstar.redefinencm
 
 import java.util.IdentityHashMap
 
-// 9.6.43 hg0.h.a / 9.6.48 xf0.h.a accepts 2–5 pages including main and mine. The pager's createFragment
+// The native validator accepts 2–5 pages including main and mine. The pager's createFragment
 // handles precisely these route codes. Never guess a route from a translated caption.
 private val tabCodes = setOf("main", "mine", "follow", "social", "voice", "look", "fm",
     "explore", "publish", "search", "magent")
@@ -12,7 +12,8 @@ internal fun installBottomTabs(loader: ClassLoader, gates: SlimGates, tabs: Bott
         val info = loader.loadClass("$HOST_CODE.module.main.navigation.meta.BottomTabInfoVO")
         val code = info.slimMethod("getTabCode", String::class.java)
         val title = info.slimMethod("getTabTitle", String::class.java)
-        val build = listOf("xf0.p\$a", "hg0.p\$a").firstNotNullOfOrNull { name ->
+        // 9.6.50, 9.6.48 and 9.6.43 respectively. Verify the entire navigation API on each.
+        val build = listOf("df0.p\$a", "xf0.p\$a", "hg0.p\$a").firstNotNullOfOrNull { name ->
             slimSignature {
                 val navigation = loader.loadClass(name)
                 navigation.slimMethod("A", Void.TYPE, java.lang.Boolean.TYPE)
