@@ -184,7 +184,7 @@ class NcmModuleTest {
         assertEquals(1, calls)
         assertEquals(1, host.registrations)
         assertHooks("newApplication", "callApplicationOnCreate", "release", "setActive",
-            "callActivityOnResume", "dispatchTouchEvent")
+            "callActivityOnResume", "dispatchTouchEvent", "onCreateInputConnection", "setRequestedOrientation")
         create { null }
         assertEquals(1, host.registrations)
     }
@@ -195,7 +195,7 @@ class NcmModuleTest {
         create { calls++; null }
         assertEquals(1, calls)
         assertHooks("newApplication", "callApplicationOnCreate", "callActivityOnResume",
-            "dispatchTouchEvent")
+            "dispatchTouchEvent", "onCreateInputConnection", "setRequestedOrientation")
         assertEquals(1, host.registrations)
     }
 
@@ -258,7 +258,7 @@ class NcmModuleTest {
         assertEquals(42, create { 42 })
         // No build number gates the dock anymore; the resolved host ids do.
         assertHooks("newApplication", "callApplicationOnCreate", "release", "setActive",
-            "callActivityOnResume", "dispatchTouchEvent")
+            "callActivityOnResume", "dispatchTouchEvent", "onCreateInputConnection", "setRequestedOrientation")
         assertEquals(1, host.registrations)
     }
 
@@ -268,7 +268,7 @@ class NcmModuleTest {
         assertHooks("callApplicationOnCreate", launchGuard = BuildConfig.HARD_SLIM)
         create { null }
         assertHooks("callApplicationOnCreate", "callActivityOnResume", "release", "setActive",
-            "dispatchTouchEvent")
+            "dispatchTouchEvent", "onCreateInputConnection", "setRequestedOrientation")
         assertEquals(1, host.registrations)
     }
 
