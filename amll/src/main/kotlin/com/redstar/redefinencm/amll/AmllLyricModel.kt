@@ -377,8 +377,6 @@ data class AmllLyricVisualParameters(
     val alignPosition: Double = 0.35,
     val androidLineInsetEm: Float = 0.22f,
     val minGroupHeightDp: Float = 0f,
-    /** Follow with one coordinated spring motion, snapping only on entry or timeline jumps. */
-    val coordinatedScroll: Boolean = false,
 )
 
 fun calculateAmllLyricVisualParameters(

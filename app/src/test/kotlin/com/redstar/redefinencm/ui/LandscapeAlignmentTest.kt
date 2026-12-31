@@ -130,24 +130,47 @@ class LandscapeAlignmentTest {
         compose.runOnIdle { assertEquals(Action.SEEK, actions.single().first) }
     }
 
-    @Test fun pausedAnimatedSeekSettlesOnTheArtworkWithoutAnotherClockTick() {
+    @Test fun pausedLyricsAnimateInAndSpringToASeekWithoutAnotherClockTick() {
         val lines = (0..30).joinToString("\n") { "[00:${it.toString().padStart(2, '0')}]Line $it" }
         compose.mainClock.autoAdvance = false
         render(paused = true, motion = true, rawLrc = lines)
         compose.mainClock.advanceTimeBy(96)
         val focus = bounds("Night Crossing 的封面").center.y
+        // Upstream groups enter from below the viewport instead of snapping to the cover.
+        fun belowFocus(label: String) {
+            val rect = compose.onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+            assertTrue("Expected $label to be entering, got $rect", rect.isEmpty || rect.center.y > focus + 1f)
+        }
+        belowFocus("Line 6")
+        compose.mainClock.advanceTimeBy(2_000)
         assertEquals(focus, bounds("Line 6").center.y, 1f)
         compose.runOnIdle { position.value = 21_350L }
         compose.mainClock.advanceTimeBy(96)
-        assertEquals(focus, bounds("Line 21").center.y, 1f)
-        compose.mainClock.advanceTimeBy(1_500)
+        belowFocus("Line 21")
+        compose.mainClock.advanceTimeBy(2_000)
         assertEquals(focus, bounds("Line 21").center.y, 1f)
         assertTrue(bounds("Line 22").top >= bounds("Line 21").bottom - 1f)
-        compose.runOnIdle { position.value = 22_050L }
-        compose.mainClock.advanceTimeBy(128)
-        assertTrue(bounds("Line 22").center.y > focus + 1f)
-        compose.mainClock.advanceTimeBy(1_500)
-        assertEquals(focus, bounds("Line 22").center.y, 1f)
+        compose.runOnIdle { assertTrue(actions.isEmpty()) }
+    }
+
+    @Test fun ordinaryTickStaggersRowsInsteadOfSlidingTheWholeColumn() {
+        compose.mainClock.autoAdvance = false
+        render(paused = true, motion = true)
+        compose.mainClock.advanceTimeBy(2_000)
+        val outgoing = bounds("Second").center.y
+        val incoming = bounds("Third").center.y
+        val after = bounds("Fourth").center.y
+        compose.runOnIdle { position.value = 7_100L }
+        var biggestLead = 0f
+        repeat(12) {
+            compose.mainClock.advanceTimeBy(32)
+            val firstTravel = outgoing - bounds("Second").center.y
+            val lastTravel = after - bounds("Fourth").center.y
+            biggestLead = maxOf(biggestLead, firstTravel - lastTravel)
+        }
+        assertTrue("Rows moved in lockstep: $biggestLead", biggestLead > (incoming - outgoing) * 0.12f)
+        compose.mainClock.advanceTimeBy(2_000)
+        assertEquals(outgoing, bounds("Third").center.y, 1f)
         compose.runOnIdle { assertTrue(actions.isEmpty()) }
     }
 

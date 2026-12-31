@@ -246,17 +246,23 @@ class PlayerDisplayTest {
                 }
                 fun awaitActiveLine(line: String, centerY: Float? = null): Rect {
                     val deadline = SystemClock.uptimeMillis() + 5_000
+                    var arrived = false
                     while (SystemClock.uptimeMillis() < deadline) {
                         snapshot()
-                        activeLyrics[line]?.let {
-                            if (centerY == null || kotlin.math.abs(it.center.y - centerY) <= 1f) return it
-                        }
+                        val rect = activeLyrics[line]
+                        if (rect != null && centerY == null) return rect
+                        // A spring can cross its destination before settling. Do not mistake the
+                        // first visible or partially clipped frame of the entrance for its rest Y.
+                        val near = rect != null && centerY != null && kotlin.math.abs(rect.center.y - centerY) <= 1f
+                        if (near && arrived) return checkNotNull(rect)
+                        arrived = near
                         SystemClock.sleep(50)
                     }
                     throw AssertionError("Expected active line $line in ${width}x$height: $activeLyrics")
                 }
                 fun checkLiveLyrics() {
-                    val originalCenter = awaitActiveLine("风从水面吹来").center.y
+                    val coverCenter = if (unfolded) single("Night Crossing 的封面").center.y else null
+                    val originalCenter = awaitActiveLine("风从水面吹来", coverCenter).center.y
                     val thirdBefore = single("船向北方开").center.y
                     // Cross the boundary on an ordinary forward tick, not a synthetic seek.
                     instrumentation.runOnMainSync { position.value = 7_150L }
@@ -362,6 +368,13 @@ class PlayerDisplayTest {
                         assertTrue(wrapped.bottom <= single("一切都安静了").top + 1f)
                         instrumentation.runOnMainSync { position.value = 6_050L }
                         awaitActiveLine("风从水面吹来", cover.center.y)
+                        if (InstrumentationRegistry.getArguments().getString("captureMotion") == "true") {
+                            captureLyricMotion(checkNotNull(window), width, height) { time ->
+                                instrumentation.runOnMainSync { position.value = time }
+                            }
+                            instrumentation.runOnMainSync { position.value = 6_050L }
+                            awaitActiveLine("风从水面吹来", cover.center.y)
+                        }
                     }
                     tap("船向北方开")
                     assertEquals(Triple(selection, Action.SEEK, 7_000L), events.poll(3, TimeUnit.SECONDS))
@@ -412,6 +425,32 @@ class PlayerDisplayTest {
                         owner?.lifecycle?.currentState = Lifecycle.State.DESTROYED
                     }
                 } finally { display.release() }
+            }
+        }
+    }
+
+    /** Opt-in silent evidence from this test's private surface only, never the device display.
+     * Stream the samples to disk so capturing a long transition only needs one bitmap. */
+    private fun captureLyricMotion(panel: Presentation, width: Int, height: Int, tick: (Long) -> Unit) {
+        val output = File(panel.context.cacheDir, "lyric-motion.zip")
+        val image = Bitmap.createBitmap(width / 2, height / 2, Bitmap.Config.ARGB_8888)
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val result = LinkedBlockingQueue<Int>()
+        java.util.zip.ZipOutputStream(output.outputStream().buffered()).use { frames ->
+            frames.setLevel(0)
+            val start = SystemClock.uptimeMillis()
+            while (true) {
+                val elapsed = SystemClock.uptimeMillis() - start
+                if (elapsed > 5_200) break
+                // Cross the 7s and 10s boundaries on ordinary clock samples rather than seeks.
+                tick(6_450L + elapsed)
+                PixelCopy.request(checkNotNull(panel.window), image, { result.add(it) }, handler)
+                assertEquals(PixelCopy.SUCCESS, result.poll(3, TimeUnit.SECONDS))
+                frames.putNextEntry(java.util.zip.ZipEntry("$elapsed.jpg"))
+                assertTrue(image.compress(Bitmap.CompressFormat.JPEG, 94, frames))
+                frames.closeEntry()
+                val remaining = 33L - (SystemClock.uptimeMillis() - start - elapsed)
+                if (remaining > 0) SystemClock.sleep(remaining)
             }
         }
     }

@@ -1,6 +1,6 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-29: retain the untimed lyric position across playback layouts.
-// Modified 2026-12-31: let the denser inline lyrics scroll behind the window chrome and footer.
+// Modified 2026-12-31: keep dense edge-to-edge layout independent of AMLL's motion and blur.
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.foundation.layout.Box
@@ -47,9 +47,6 @@ internal fun inlineLyricVisuals(width: Dp, height: Dp, anchor: Double, reducedMo
         lineGapDp = original.baseFontSizeSp * 0.14f,
         androidLineInsetEm = 0.08f,
         minGroupHeightDp = 48f,
-        inactiveLineOpacity = 0.56f,
-        blurDistanceScale = 0.24f,
-        coordinatedScroll = true,
     )
 }
 
@@ -79,7 +76,7 @@ internal fun LandscapeNowPlayingLyrics(
                     palette = palette,
                     state = plainLyrics,
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top + 12.dp, bottom = bottom + 12.dp),
-                    modifier = Modifier.fillMaxSize().lyricFalloff(footer),
+                    modifier = Modifier.fillMaxSize().lyricFalloff(footer, fadePlainText = true),
                 )
             }
             mediaId != null && document.groups.isNotEmpty() -> {
@@ -115,18 +112,17 @@ internal fun LandscapeNowPlayingLyrics(
     }
 }
 
-/** No transparent cut-off band: the last partial line still crosses the physical edge.
- * Feather only the actual button cluster, leaving short lines readable alongside it. */
-private fun Modifier.lyricFalloff(footer: IntRect): Modifier =
+/** AMLL owns timed line opacity and blur. Only plain text needs an edge fade. */
+private fun Modifier.lyricFalloff(footer: IntRect, fadePlainText: Boolean = false): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
-        val mask = Brush.verticalGradient(
+        val mask = if (fadePlainText) Brush.verticalGradient(
             0f to Color.Black.copy(alpha = 0.24f),
             0.20f to Color.Black.copy(alpha = 0.86f),
             0.32f to Color.Black,
             0.64f to Color.Black,
             0.82f to Color.Black.copy(alpha = 0.76f),
             1f to Color.Black.copy(alpha = 0.28f),
-        )
+        ) else null
         val center = Offset(footer.center.x.toFloat(), footer.center.y.toFloat())
         val radius = footer.height * 0.5f + 24.dp.toPx()
         val width = footer.width * 0.5f + 32.dp.toPx()
@@ -136,7 +132,7 @@ private fun Modifier.lyricFalloff(footer: IntRect): Modifier =
         )
         onDrawWithContent {
             drawContent()
-            drawRect(mask, blendMode = BlendMode.DstIn)
+            if (mask != null) drawRect(mask, blendMode = BlendMode.DstIn)
             scale(scaleX = width / radius, scaleY = 1f, pivot = center) {
                 drawCircle(clearButtons, radius, center, blendMode = BlendMode.DstOut)
             }

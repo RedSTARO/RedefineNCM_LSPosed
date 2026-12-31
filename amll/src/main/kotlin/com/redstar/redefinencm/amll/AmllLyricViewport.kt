@@ -1,5 +1,5 @@
 // Android adaptation for RedefineNCM_LSPosed, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
-// Modified 2026-12-31: use pane-specific group spacing, emphasis and active-line alignment.
+// Modified 2026-12-31: customize group spacing and alignment, retaining upstream motion and blur.
 /*
  * Native Compose translation of @applemusic-like-lyrics/core 0.5.2:
  * packages/core/src/lyric-player/base/{index,scroll,group}.ts,
@@ -1265,24 +1265,14 @@ fun AmllLyricViewport(
                 ),
             )
         }
-        // The inline player opens at an existing clock position. Use the measurements we already
-        // have, not a viewportHeight/5 guess and an entrance from two screens below the cover.
-        val snapToClock = parameters.coordinatedScroll &&
-            (!runtime.hasPerformedInitialLayout || engine.hasPendingSeekLayout)
         groupPlaceables.forEachIndexed { index, placeable ->
             runtime.renderedGroupHeightsPx[index] = placeable.height
             runtime.renderedGroupWidthsPx[index] = placeable.width
-            if (snapToClock) {
-                runtime.knownGroupHeightsPx[index] = placeable.height
-                runtime.knownGroupWidthsPx[index] = placeable.width
-            }
         }
         val dotPlaceable = dotMeasurable.measure(
             Constraints(minWidth = 0, maxWidth = width, minHeight = 0, maxHeight = height),
         )
-        if (snapToClock) {
-            runtime.interludeDotsMeasurementAvailable = true
-        } else if (runtime.hasPerformedInitialLayout && !runtime.interludeDotsMeasurementAvailable) {
+        if (runtime.hasPerformedInitialLayout && !runtime.interludeDotsMeasurementAvailable) {
             // ResizeObserver publishes the always-mounted dots after the first fallback layout.
             runtime.interludeDotsMeasurementAvailable = true
             runtime.requestLayout(sync = true, force = false)
@@ -1318,7 +1308,7 @@ fun AmllLyricViewport(
          * enter sight, so the base layout keeps using viewportHeight / 5. Compose must not leak its
          * eager measurement into that initial trajectory.
          */
-        if (runtime.hasPerformedInitialLayout && !snapToClock) {
+        if (runtime.hasPerformedInitialLayout) {
             val overscanPx = engine.layoutState.overscanPx
             groupPlaceables.forEachIndexed { index, placeable ->
                 val knownHeight = runtime.knownGroupHeightsPx[index]
@@ -1374,12 +1364,10 @@ fun AmllLyricViewport(
                     // Core checks window.innerWidth, not the width of a split lyric pane.
                     isCompact = compactMode,
                     isPlaying = isPlaying,
-                    // Start the denser rows together; a per-row delay accumulates above the
-                    // active group. Normal playback still interpolates via the position spring.
-                    sync = runtime.syncNextLayout || parameters.coordinatedScroll,
+                    sync = runtime.syncNextLayout,
                     // `setEnableSpring(false)` snaps Spring values through the separate
                     // `!enableSpring` branch; it does not set calcLayout's `force` argument.
-                    force = runtime.forceNextLayout || snapToClock,
+                    force = runtime.forceNextLayout,
                     alwaysPostpositionBackground = alwaysPostpositionBackground,
                 ),
             )
@@ -1506,14 +1494,12 @@ private fun AmllLyricGroupContent(
     // The CSS transitions on opacity / filter / background-color. Their targets change only
     // when the engine lays out; the animated values are read from draw-phase blocks below.
     val renderedOpacity = animateFloatAsState(
-        targetValue = if (!isActive && isNonDynamic) parameters.inactiveLineOpacity else opacityTarget.toFloat(),
+        targetValue = opacityTarget.toFloat().coerceIn(0f, 1f),
         animationSpec = transitionSpec,
         label = "amll-group-opacity-${group.id}",
     )
-    // The engine has already applied the default compact multiplier. Replace rather than stack it.
-    val engineBlurScale = if (parameters.viewportClass == AmllLyricViewportClass.WIDE) 1f else 0.8f
     val renderedBlurPx = animateFloatAsState(
-        targetValue = if (viewportHovered) 0f else blurTarget.toFloat() * (parameters.blurDistanceScale / engineBlurScale),
+        targetValue = if (viewportHovered) 0f else blurTarget.toFloat(),
         animationSpec = transitionSpec,
         label = "amll-group-blur-${group.id}",
     )
@@ -1828,7 +1814,6 @@ private fun AmllLyricLineContent(
                     inactiveWordPositionMs = inactiveWordPositionMs,
                     active = active,
                     baseFontSizeSp = baseFontSizeDp,
-                    inactiveOpacity = parameters.inactiveLineOpacity,
                     androidPresentation = androidPresentation,
                     isNonDynamic = isNonDynamic,
                     maskScale = maskScale,

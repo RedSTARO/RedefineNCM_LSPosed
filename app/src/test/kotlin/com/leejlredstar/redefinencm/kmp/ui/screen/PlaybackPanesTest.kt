@@ -125,7 +125,9 @@ class PlaybackPanesTest {
         assertEquals(88.72f, visuals.baseFontSizeSp.dp.toPx(), 0.1f)
         val padding = visuals.lineVerticalPaddingDp + visuals.androidLineInsetEm * visuals.baseFontSizeSp
         assertEquals(0.18f * visuals.baseFontSizeSp, padding, 0.01f)
-        assertTrue(visuals.inactiveLineOpacity in 0.4f..0.65f)
+        assertEquals(0.2f, visuals.inactiveLineOpacity, 0f)
+        assertEquals(0.8f, visuals.blurDistanceScale, 0f)
+        assertEquals(400, visuals.transitionDurationMs)
         assertTrue(visuals.springEnabled)
         val standalone = calculateAmllLyricVisualParameters(400f, 600f, false)
         assertEquals(0.35, standalone.alignPosition, 0.0)
@@ -195,6 +197,9 @@ class PlaybackPanesTest {
                 )
                 assertEquals(original.baseFontSizeSp, visual.baseFontSizeSp, 0f)
                 assertEquals(original.subLineFontSizeSp, visual.subLineFontSizeSp, 0f)
+                assertEquals(original.inactiveLineOpacity, visual.inactiveLineOpacity, 0f)
+                assertEquals(original.blurDistanceScale, visual.blurDistanceScale, 0f)
+                assertEquals(original.transitionDurationMs, visual.transitionDurationMs)
                 assertTrue(visual.lineVerticalPaddingDp < original.lineVerticalPaddingDp)
                 assertTrue(visual.minGroupHeightDp >= 48f)
             }
