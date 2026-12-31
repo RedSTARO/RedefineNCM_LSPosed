@@ -117,7 +117,7 @@ internal fun LandscapeNowPlayingLayout(
                     label = strings.openLyrics,
                     onClick = onOpenLyrics,
                     enabled = hasMedia,
-                    size = 24.dp * deck.scale,
+                    size = deck.footerIconSize,
                     tint = PlayerWhite.copy(alpha = 0.9f),
                 )
                 LandscapeIconButton(
@@ -125,7 +125,7 @@ internal fun LandscapeNowPlayingLayout(
                     label = strings.queue,
                     onClick = player::openQueue,
                     enabled = player.canOpenQueue,
-                    size = 24.dp * deck.scale,
+                    size = deck.footerIconSize,
                     tint = SecondaryWhite,
                 )
                 LandscapeIconButton(
@@ -133,7 +133,7 @@ internal fun LandscapeNowPlayingLayout(
                     label = strings.comments,
                     onClick = player::openComments,
                     enabled = player.canComment,
-                    size = 24.dp * deck.scale,
+                    size = deck.footerIconSize,
                     tint = SecondaryWhite,
                 )
             }
@@ -166,7 +166,7 @@ internal fun LandscapeTrackControls(
         if (thumbnail != null) Box(Modifier.padding(end = 12.dp)) { thumbnail() }
         title(scale, Modifier.weight(1f))
         if (onOpenOriginal != null) {
-            LandscapeIconButton(AppIcons.OpenInNew, strings.openOriginal, onOpenOriginal, true, 24.dp, SecondaryWhite)
+            LandscapeIconButton(AppIcons.OpenInNew, strings.openOriginal, onOpenOriginal, true, 24.dp * scale, SecondaryWhite)
         }
     }
     key(state.media?.id) { LandscapePlaybackProgress(state, onSeek) }

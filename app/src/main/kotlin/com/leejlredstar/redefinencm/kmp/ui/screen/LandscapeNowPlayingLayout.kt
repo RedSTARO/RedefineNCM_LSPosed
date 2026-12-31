@@ -4,6 +4,7 @@
  * Source: RedSTARO/RedefineNCM_KMP@8c2cc52, shared/src/commonMain/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/LandscapeNowPlayingLayout.kt
  * Modified 2026-12-29 for LSPosed: fit square, book and tabletop playback windows.
  * Modified 2026-12-31: share the measured artwork and transport axes with the lyric pane.
+ * Modified 2026-12-31: reduce the left stack independently of the lyric pane and touch targets.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -89,12 +90,14 @@ private fun Density.collapseButtonBounds(pane: IntRect): IntRect {
     return IntRect(left, pane.top, left + size, pane.top + size)
 }
 
-internal fun landscapeDeckWidth(available: Dp, height: Dp): Dp =
-    minOf(height * 0.56f, available * 0.84f).coerceIn(244.dp, 500.dp).coerceAtMost(available)
+private const val LeftDeckFactor = 0.88f
+
+private val LandscapePlayerPanes.sideBySide get() = deck.right <= lyrics.left
 
 internal data class LandscapeDeck(
     val bounds: IntRect,
     val scale: Float,
+    val footerIconSize: Dp,
     val transportHeight: Dp,
     val thumbnail: Dp?,
     val gap: Int,
@@ -104,24 +107,27 @@ internal data class LandscapeDeck(
 internal fun LandscapePlayerPanes.deckLayout(density: Density): LandscapeDeck = with(density) {
     val height = deck.height.toDp()
     val short = height < 430.dp
-    val scale = (height / 560.dp).coerceIn(0.875f, 1.1f)
+    val baseScale = (height / 560.dp).coerceIn(0.875f, 1.1f)
+    val factor = if (sideBySide) LeftDeckFactor else 1f
+    val scale = (baseScale * factor).coerceAtLeast(0.8f)
     val transport = maxOf(ExpressiveLayout.MinimumTouchTarget, (if (short) 56.dp else 64.dp) * scale)
-    val width = landscapeDeckWidth(deck.width.toDp(), height).roundToPx()
+    val preferredWidth = minOf(height * 0.56f, deck.width.toDp() * 0.84f, 500.dp) * factor
+    val width = preferredWidth.roundToPx().coerceIn(5 * ExpressiveLayout.MinimumTouchTarget.roundToPx(), deck.width)
     val rail = collapse.right + 8.dp.roundToPx()
     val left = maxOf(deck.left + (deck.width - width) / 2, rail).coerceAtMost(deck.right - width)
     val margin = if (short) 4.dp.roundToPx() else (height * 0.04f).roundToPx()
     val top = if (left < rail) collapse.bottom + 8.dp.roundToPx() else deck.top + margin
     val bounds = IntRect(left, top, left + width, deck.bottom - margin)
-    val gap = (if (short) 12.dp else 16.dp * scale).roundToPx()
+    val gap = (if (short) 12.dp * factor else 16.dp * scale).roundToPx()
     val title = maxOf(ExpressiveLayout.MinimumTouchTarget, (44f * scale).sp.toDp())
     val progress = ExpressiveLayout.MinimumTouchTarget + (16.sp.toDp() - 20.dp).coerceAtLeast(0.dp)
     val roomForCover = bounds.height - (title + progress + transport).roundToPx() - gap
     val thumbnail = when {
         roomForCover >= 88.dp.roundToPx() -> null
         bounds.height < 172.dp.roundToPx() -> ExpressiveLayout.MinimumTouchTarget
-        else -> 68.dp
+        else -> 68.dp * factor
     }
-    LandscapeDeck(bounds, scale, transport, thumbnail, gap)
+    LandscapeDeck(bounds, scale, 24.dp * baseScale, transport, thumbnail, gap)
 }
 
 internal data class LandscapePlacement(
@@ -140,7 +146,9 @@ internal fun LandscapePlayerPanes.placeDeck(
 ): LandscapePlacement = with(density) {
     val bounds = layout.bounds
     val coverSize = if (layout.thumbnail == null) {
-        minOf(bounds.width, bounds.height - controlsHeight - layout.gap).coerceAtLeast(0)
+        // A short phone is height-limited even when the five controls already use their minimum width.
+        val room = (bounds.height - controlsHeight - layout.gap).coerceAtLeast(0)
+        minOf(bounds.width, if (sideBySide) (room * LeftDeckFactor).roundToInt() else room)
     } else 0
     val stackHeight = controlsHeight + if (coverSize > 0) coverSize + layout.gap else 0
     val top = (deck.top + (deck.height - stackHeight) / 2).coerceIn(bounds.top, bounds.bottom - stackHeight)
@@ -152,12 +160,12 @@ internal fun LandscapePlayerPanes.placeDeck(
     val controls = IntRect(bounds.left, bottom - controlsHeight, bounds.right, bottom)
 
     // Tabletop panes have independent vertical axes. Never reach through the hinge.
-    val sideBySide = deck.right <= lyrics.left
     val footerBottom = if (sideBySide) bottom else lyrics.bottom - 4.dp.roundToPx()
     val footer = lyrics.copy(top = footerBottom - layout.transportHeight.roundToPx(), bottom = footerBottom)
     val hero = cover.takeIf { sideBySide }
     val words = lyrics.copy(
-        top = if (hero != null) maxOf(lyrics.top, hero.top - 16.dp.roundToPx()) else lyrics.top,
+        // Use the extra headroom for preceding lines rather than shrinking the lyric type with the cover.
+        top = if (hero != null) maxOf(lyrics.top, hero.top - footer.height) else lyrics.top,
         bottom = footer.top - 4.dp.roundToPx(),
     )
     // Leave space for a preceding line even on short phones with a very small cover.

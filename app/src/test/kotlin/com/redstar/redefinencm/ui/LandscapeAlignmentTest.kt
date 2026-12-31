@@ -67,12 +67,16 @@ class LandscapeAlignmentTest {
         val lyrics = bounds("歌词")
         val play = bounds("暂停")
         assertEquals(cover.width, cover.height, 1f)
+        assertTrue(cover.width in 260f..270f)
+        assertEquals(cover.width, bounds("播放进度").width, 1f)
         assertEquals(cover.center.x, play.center.x, 1f)
         assertEquals(cover.center.x, bounds("播放进度").center.x, 1f)
         assertTrue(cover.right < lyrics.left)
         assertTrue(lyrics.bottom < bounds("播放队列").top)
-        for (label in listOf("上一首", "下一首", "喜欢", "打开歌词", "播放队列", "评论")) {
-            assertEquals(label, play.center.y, bounds(label).center.y, 1f)
+        for (label in listOf("播放模式", "上一首", "暂停", "下一首", "喜欢", "打开歌词", "播放队列", "评论")) {
+            val button = bounds(label)
+            assertTrue(label, button.width >= 48f && button.height >= 48f)
+            assertEquals(label, play.center.y, button.center.y, 1f)
         }
         assertEquals(cover.center.y, bounds("Second").center.y, 1f)
         compose.onNodeWithContentDescription("Third").performTouchInput { click() }
