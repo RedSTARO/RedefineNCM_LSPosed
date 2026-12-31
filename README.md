@@ -33,7 +33,7 @@
 - **首页与子页**：安全宽度达到 600dp（横屏 520dp）时，首页对可识别的推荐卡和三首歌曲列表分栏；「我的」将头像、资料与统计横向排列，不需要关闭任何精简项。原生纵向列表控制行宽和末尾留白，普通等宽网格可增列；搜索等 RN 页面只调原有内容外框。自定义跨度、空间不足、版本不匹配时保留原布局。
 - **折痕与连续性**：按系统报告的分隔折痕和实际可用区域排版；书本态播放控制与歌词左右分区，桌面态上方歌词、下方控制。独立控制区不自动隐藏。小窗滚动、分屏切换焦点及同进程播放页重建保留可用状态，歌曲、进度和权限仍由网易云管理。系统不报告折痕时不猜测铰链位置。
 - **正在播放**：点原生播放条的封面或歌曲信息，仍由网易云打开播放 Activity。新版只替换这个 Activity 中的播放内容，不另开播放窗口；「本次使用原播放器」只还原当前页面。
-- **播放控制**：竖屏显示网易云当前唱片封面、曲名、艺人、波形进度与播放按钮。点封面或引号进入全屏歌词。宽横屏同屏显示播放控制和歌词。播放、暂停、切歌、进度松手及点行跳转调用宿主播放页业务函数；接口或歌曲无法核实时不发送指令。
+- **播放控制**：竖屏显示网易云当前唱片封面、曲名、艺人、波形进度与播放按钮。点封面或引号进入全屏歌词。宽屏双栏按可用空间调整封面和字号，当前歌词与大封面中心对齐，歌词在底部操作区上方淡出；矮窗可改用缩略图。播放、暂停、切歌、进度松手及点行跳转调用宿主播放页业务函数；接口或歌曲无法核实时不发送指令。
 - **四个歌曲操作**：歌词控制岛从左到右为 **喜欢、播放队列、评论、播放模式**。竖屏播放页的爱心在曲名旁，其他三项在下方；横屏双栏的模式和爱心在播放控制两侧，队列和评论在右下。喜欢状态和播放模式以网易云音乐为准。
 - **歌词**：AMLL 渲染逐字或逐行时间轴，支持合唱、和声、间奏、平滑滚动、译文及罗马音。点有时间轴的行跳转；空白处唤出控制岛，通常 3.6 秒后收起。返回先退出歌词，再退出播放页。无时间基准时展示可滚动的文本，不模拟播放位置。RedefineNCM 的「屏蔽上滑打开歌词」默认开启：播放页上滑不再打开歌词，点封面或歌词按钮仍可进入全屏歌词。
 
@@ -72,7 +72,7 @@
 | 源码 | 本工程实现 |
 |---|---|
 | [RedefineNCM_KMP 8c2cc52](https://github.com/RedSTARO/RedefineNCM_KMP/tree/8c2cc52c9f6f945b81a0add0782a288f32aba30d) 的 `App.kt` | 只接入播放路由；没有首页替换组件。 |
-| `ui/screen`、`ui/amll`、`ui/component`、`ui/theme`、`ui/icon` | [播放路由](app/src/main/kotlin/com/redstar/redefinencm/ui/PlayerScreen.kt) 直接调用 [NowPlayingScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt) 和 [NativeAmllScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/amll/NativeAmllScreen.kt)，使用原版横屏布局、[控制岛](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/component/AutoHideMiniPlayerController.kt)、取色背景和 Expressive 主题。 |
+| `ui/screen`、`ui/amll`、`ui/component`、`ui/theme`、`ui/icon` | [播放路由](app/src/main/kotlin/com/redstar/redefinencm/ui/PlayerScreen.kt) 直接调用 [NowPlayingScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/screen/NowPlayingScreen.kt) 和 [NativeAmllScreen](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/amll/NativeAmllScreen.kt)，使用自适应双栏布局、[控制岛](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/ui/component/AutoHideMiniPlayerController.kt)、取色背景和 Expressive 主题。 |
 | [AMLL_Jetpack_Compose e838864](https://github.com/RedSTARO/AMLL_Jetpack_Compose/tree/e838864fffeb29793b3d63b9096efc8d39d26b4a)（与上述 KMP 的 gitlink 一致） | [:amll](amll/UPSTREAM.md) 直接编译移植的 Android 源码和上游测试。保留解析、分组、弹簧、逐字遮罩、手势、键盘和无障碍逻辑。背景复用宿主唱片封面的软件副本，不独立加载视频或网络图片。 |
 
 上游文件保留原包名。[会话适配器](app/src/main/kotlin/com/leejlredstar/redefinencm/kmp/player/PlatformPlayer.kt) 用宿主快照、位图和命令代替 Koin、Coil 和独立音频服务。[四个歌曲操作](app/src/main/kotlin/com/redstar/redefinencm/HostPlayerButtons.kt) 读取网易云当前歌曲页的状态，不另建队列。[喜欢和评论](app/src/main/kotlin/com/redstar/redefinencm/HostSongActions.kt) 按类型找到当前页面已绑定的组件，喜欢使用网易云提供的封面或歌词回调，评论调用对应按钮的原生监听器，不再按版本猜测混淆方法名。登录、权限、防重复点击和歌曲限制仍由网易云处理。无法核实会话、曲目或操作入口时禁用对应操作，可切回原播放器。未接入百科、动态视频封面、独立音量与跨曲混音。

@@ -6,6 +6,7 @@
  * Modified 2026-12-16: expose native playback actions on the deck and lyric footer.
  * Modified 2026-12-26: expose the native player directly, without a settings menu.
  * Modified 2026-12-29: center the deck and fit low, folded and large-font windows.
+ * Modified 2026-12-31: align lyrics and actions to the measured deck within the safe area.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -16,7 +17,6 @@ import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -38,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -49,7 +47,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,8 +55,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -68,24 +64,20 @@ import com.leejlredstar.redefinencm.kmp.ui.component.ExpressiveLayout
 import com.leejlredstar.redefinencm.kmp.ui.component.NowPlayingUiState
 import com.leejlredstar.redefinencm.kmp.ui.component.PlayModeButton
 import com.leejlredstar.redefinencm.kmp.ui.component.formatPlaybackClock
-import com.leejlredstar.redefinencm.kmp.ui.component.inPlaybackPane
 import com.leejlredstar.redefinencm.kmp.ui.component.rememberSeekDragState
 import com.leejlredstar.redefinencm.kmp.ui.icon.AppIcons
 import com.leejlredstar.redefinencm.kmp.ui.icon.LandscapePlayerIcons
 import com.leejlredstar.redefinencm.kmp.ui.theme.ContentAccentPalette
-import com.redstar.redefinencm.lyrics.LyricsState
 
 private val PlayerWhite = Color.White
 private val SecondaryWhite = Color.White.copy(alpha = 0.78f)
 private val PlayerButtonSize = ExpressiveLayout.MinimumTouchTarget
-private val LandscapeThumbnailSize = 68.dp
+private enum class DeckSlot { Controls, Cover, Lyrics, Footer, Collapse }
 
-/** A single edge-to-edge scene. The footer and deck stay put while the words scroll. */
+/** Measure controls first so long text and window changes need no second frame to align lyrics. */
 @Composable
 internal fun LandscapeNowPlayingLayout(
     panes: LandscapePlayerPanes,
-    safeOrigin: IntOffset,
-    lyricViewport: IntRect,
     player: PlatformPlayer,
     onBack: () -> Unit,
     onOpenLyrics: () -> Unit,
@@ -93,80 +85,39 @@ internal fun LandscapeNowPlayingLayout(
     hasMedia: Boolean,
     palette: ContentAccentPalette,
     artwork: @Composable (Modifier) -> Unit,
-    controls: @Composable (scale: Float, compact: Boolean, thumbnail: (@Composable () -> Unit)?) -> Unit,
-    lyrics: @Composable (topOverlap: Dp, modifier: Modifier) -> Unit,
+    controls: @Composable (scale: Float, transportHeight: Dp, thumbnail: (@Composable () -> Unit)?) -> Unit,
+    lyrics: @Composable (anchor: Double) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.inPlaybackPane(panes.deck.translate(safeOrigin)), contentAlignment = Alignment.Center) {
-            val height = maxHeight
-            val compact = height < 430.dp
-            val scale = (height.value / 768f).coerceIn(0.78f, 1.15f)
-            // Leave room for the collapse button only if it is actually above this deck.
-            // The queue, comment and lyric footer live in a different pane, never under it.
-            val top = if (panes.deck.left < panes.collapse.right) PlayerButtonSize else 4.dp
-            val bottom = (height * 0.025f).coerceIn(4.dp, 24.dp)
-            val deckWidth = landscapeDeckWidth(maxWidth, height)
-            BoxWithConstraints(
-                Modifier.padding(top = top, bottom = bottom).width(deckWidth).fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val availableHeight = constraints.maxHeight
-                val scrollModifier = Modifier.fillMaxWidth().verticalScroll(scroll)
-                val titleHeight = with(LocalDensity.current) { 44.sp.toDp() }
-                if (maxHeight < 184.dp + maxOf(PlayerButtonSize, titleHeight)) {
-                    val size = if (maxHeight < 172.dp) PlayerButtonSize else LandscapeThumbnailSize
-                    Column(scrollModifier) {
-                        controls(scale, compact) { artwork(Modifier.size(size)) }
-                    }
-                } else {
-                    Layout(
-                        modifier = scrollModifier,
-                        content = {
-                            Box { artwork(Modifier.fillMaxSize()) }
-                            Column {
-                                controls(scale, compact, null)
-                            }
-                        },
-                    ) { (cover, deck), bounds ->
-                        val measuredDeck = deck.measure(Constraints.fixedWidth(bounds.maxWidth))
-                        val gap = (if (compact) 12.dp else 26.dp * scale).roundToPx()
-                        val coverSize = landscapeCoverSize(bounds.maxWidth, availableHeight, measuredDeck.height, gap)
-                        val coverPlaceable = if (coverSize > 0) {
-                            cover.measure(Constraints.fixed(coverSize, coverSize))
-                        } else null
-                        val deckY = if (coverPlaceable == null) 0 else coverSize + gap
-                        layout(bounds.maxWidth, deckY + measuredDeck.height) {
-                            coverPlaceable?.placeRelative((bounds.maxWidth - coverSize) / 2, 0)
-                            measuredDeck.placeRelative(0, deckY)
-                        }
-                    }
-                }
+    SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
+        val deck = panes.deckLayout(this)
+        val panel = subcompose(DeckSlot.Controls) {
+            Column(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+                val size = deck.thumbnail
+                if (size == null) controls(deck.scale, deck.transportHeight, null)
+                else controls(deck.scale, deck.transportHeight) { artwork(Modifier.size(size)) }
             }
+        }.single().measure(Constraints(maxWidth = deck.bounds.width, maxHeight = deck.bounds.height))
+        val scene = panes.placeDeck(deck, panel.height, this)
+        val cover = scene.cover?.let { rect ->
+            subcompose(DeckSlot.Cover) {
+                Box { artwork(Modifier.fillMaxSize()) }
+            }.single().measure(Constraints.fixed(rect.width, rect.height))
         }
-        val density = LocalDensity.current
-        val lyricPaneHeight = with(density) { panes.lyrics.height.toDp() }
-        val bottom = (lyricPaneHeight * 0.025f).coerceIn(4.dp, 24.dp)
-        val topOverlap = with(density) { (panes.lyrics.top - lyricViewport.top).toDp() }
-        // Timed lyrics roll behind the footer. A final plain line or Retry must scroll clear of it.
-        val timeline = player.timeline
-        val hasPosition by remember(timeline) { derivedStateOf { timeline.value != null } }
-        val viewport = if (player.lyrics is LyricsState.Timed && hasPosition) lyricViewport else {
-            val footer = with(density) { (PlayerButtonSize + bottom).roundToPx() }
-            lyricViewport.copy(bottom = panes.lyrics.bottom - footer)
-        }
-        lyrics(topOverlap, Modifier.inPlaybackPane(viewport.translate(safeOrigin)))
-        Box(Modifier.inPlaybackPane(panes.lyrics.translate(safeOrigin))) {
+        val words = subcompose(DeckSlot.Lyrics) {
+            lyrics(scene.lyricAnchor)
+        }.single().measure(Constraints.fixed(scene.words.width, scene.words.height))
+        val footer = subcompose(DeckSlot.Footer) {
             Row(
-                Modifier.align(Alignment.BottomEnd).padding(bottom = bottom),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 LandscapeIconButton(
                     icon = LandscapePlayerIcons.Lyrics,
                     label = strings.openLyrics,
                     onClick = onOpenLyrics,
                     enabled = hasMedia,
-                    size = 28.dp,
+                    size = 24.dp * deck.scale,
                     tint = PlayerWhite.copy(alpha = 0.9f),
                 )
                 LandscapeIconButton(
@@ -174,7 +125,7 @@ internal fun LandscapeNowPlayingLayout(
                     label = strings.queue,
                     onClick = player::openQueue,
                     enabled = player.canOpenQueue,
-                    size = 21.dp,
+                    size = 24.dp * deck.scale,
                     tint = SecondaryWhite,
                 )
                 LandscapeIconButton(
@@ -182,17 +133,21 @@ internal fun LandscapeNowPlayingLayout(
                     label = strings.comments,
                     onClick = player::openComments,
                     enabled = player.canComment,
-                    size = 24.dp,
+                    size = 24.dp * deck.scale,
                     tint = SecondaryWhite,
                 )
             }
+        }.single().measure(Constraints.fixed(scene.footer.width, scene.footer.height))
+        val collapse = subcompose(DeckSlot.Collapse) {
+            CollapsePlayerButton(onClick = onBack, palette = palette, tight = true)
+        }.single().measure(Constraints.fixed(panes.collapse.width, panes.collapse.height))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            scene.cover?.let { cover?.place(it.topLeft) }
+            panel.place(scene.controls.topLeft)
+            words.place(scene.words.topLeft)
+            footer.place(scene.footer.topLeft)
+            collapse.place(panes.collapse.topLeft)
         }
-        CollapsePlayerButton(
-            onClick = onBack,
-            palette = palette,
-            tight = true,
-            modifier = Modifier.inPlaybackPane(panes.collapse.translate(safeOrigin)),
-        )
     }
 }
 
@@ -201,7 +156,7 @@ internal fun LandscapeTrackControls(
     player: PlatformPlayer,
     state: NowPlayingUiState,
     scale: Float,
-    short: Boolean,
+    transportHeight: Dp,
     onSeek: (Long) -> Unit,
     onOpenOriginal: (() -> Unit)?,
     thumbnail: (@Composable () -> Unit)? = null,
@@ -215,25 +170,24 @@ internal fun LandscapeTrackControls(
         }
     }
     key(state.media?.id) { LandscapePlaybackProgress(state, onSeek) }
-    LandscapeTransport(state, scale, short, player, onOpenOriginal.takeIf { player.waitingForSession })
+    LandscapeTransport(state, scale, transportHeight, player, onOpenOriginal.takeIf { player.waitingForSession })
 }
 
 @Composable
 private fun LandscapeTransport(
     state: NowPlayingUiState,
     scale: Float,
-    short: Boolean,
+    transportHeight: Dp,
     player: PlatformPlayer,
     waitingFallback: (() -> Unit)?,
 ) {
-    val height = maxOf(PlayerButtonSize, (if (short) 56.dp else 72.dp) * scale)
-    val small = 20.dp * scale
+    val small = 24.dp * scale
     if (waitingFallback != null) {
         Text(strings.waitingForSession, Modifier.fillMaxWidth(), color = PlayerWhite,
             textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
     }
     Row(
-        Modifier.fillMaxWidth().heightIn(min = height),
+        Modifier.fillMaxWidth().heightIn(min = transportHeight),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -337,7 +291,7 @@ private fun LandscapePlaybackProgress(state: NowPlayingUiState, onSeek: (Long) -
             trackBias = -6.dp,
         )
         Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val timeStyle = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum", letterSpacing = 0.sp)
+            val timeStyle = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum", letterSpacing = 0.sp)
             Text(formatPlaybackClock(elapsed), Modifier.weight(1f, fill = false), color = SecondaryWhite,
                 style = timeStyle, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(formatPlaybackClock(duration), Modifier.weight(1f, fill = false), color = SecondaryWhite,

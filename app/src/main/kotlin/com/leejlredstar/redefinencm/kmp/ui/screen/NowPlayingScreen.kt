@@ -5,6 +5,7 @@
  * Modified 2026-12-15 for LSPosed: use host media, artwork and callbacks instead of KMP services.
  * Modified 2026-12-26: keep the native player action in the header without module settings.
  * Modified 2026-12-29: reflow the deck around real folds and keep its scroll state on resize.
+ * Modified 2026-12-31: keep inline lyrics and both action rows inside a shared safe viewport.
  */
 package com.leejlredstar.redefinencm.kmp.ui.screen
 
@@ -107,9 +108,6 @@ import androidx.compose.ui.unit.sp
 import com.leejlredstar.redefinencm.kmp.ui.adaptive.LocalWindowFold
 import com.leejlredstar.redefinencm.kmp.ui.amll.AmllArtworkBackdrop
 import com.leejlredstar.redefinencm.kmp.ui.amll.LandscapeNowPlayingLyrics
-import com.leejlredstar.redefinencm.kmp.ui.amll.amllLyricViewport
-import com.leejlredstar.redefinencm.kmp.ui.amll.amllNavigationBarOverlap
-import com.leejlredstar.redefinencm.kmp.ui.amll.amllStatusBarOverlap
 import com.leejlredstar.redefinencm.kmp.ui.amll.rememberAmllArtworkPalette
 import com.leejlredstar.redefinencm.kmp.ui.amll.rememberDisplayedAmllPalette
 import com.leejlredstar.redefinencm.kmp.ui.theme.DarkColors
@@ -178,8 +176,6 @@ internal fun NowPlayingScreen(
         )
         val full = IntRect(0, 0, safePane.width, safePane.height)
         val safeOrigin = IntOffset(left, top)
-        // The window's own bottom edge. Only the inline landscape lyrics may reach it.
-        val bottomInset = (constraints.maxHeight - safePane.bottom).coerceAtLeast(0)
         val fold = LocalWindowFold.current?.let { PlaybackFold(it, safeOrigin) }
         val landscape = if (lyricsEnabled) landscapePlayerPanes(full, density, fold, wideWindow) else null
         val (artPane, controlPane) = nowPlayingPanes(full, density, fold, wideWindow)
@@ -198,27 +194,16 @@ internal fun NowPlayingScreen(
             val backdropArtwork = rememberDisplayedAmllPalette(loadedPalette, keepWhileLoading = !reducedMotion)
             val deckAccent = backdropArtwork.accent ?: DarkColors.primaryContainer
             val darkPalette = remember(deckAccent) { buildContentAccentPalette(deckAccent, DarkColors) }
-            // The backdrop spans the window. Only the lyrics can extend past the safe panes.
+            // Only the backdrop spans the system bars; both columns share the same safe origin.
             AmllArtworkBackdrop(
                 colors = backdropArtwork.backdrop,
                 animate = nowPlaying.isPlaying && loadedPalette?.hasArtwork == true,
                 reducedMotion = reducedMotion,
                 modifier = Modifier.matchParentSize(),
             )
-            val statusBarOverlap = amllStatusBarOverlap(top, density)
-            val navigationBarOverlap = if (landscape.lyrics.bottom == full.bottom) {
-                amllNavigationBarOverlap(bottomInset, density)
-            } else 0
-            val lyricViewport = amllLyricViewport(
-                landscape.lyrics,
-                statusBarOverlap,
-                fold,
-                navigationBarOverlap,
-            )
             LandscapeNowPlayingLayout(
                 panes = landscape,
-                safeOrigin = safeOrigin,
-                lyricViewport = lyricViewport,
+                modifier = Modifier.inPlaybackPane(safePane),
                 player = player,
                 onBack = onBack,
                 onOpenLyrics = onOpenLyrics,
@@ -238,12 +223,12 @@ internal fun NowPlayingScreen(
                         landscape = true,
                     )
                 },
-                controls = { scale, short, thumbnail ->
+                controls = { scale, transportHeight, thumbnail ->
                     LandscapeTrackControls(
                         player = player,
                         state = nowPlaying,
                         scale = scale,
-                        short = short,
+                        transportHeight = transportHeight,
                         onSeek = { position -> if (player.currentMedia.value?.id == media?.id) player.seekTo(position) },
                         onOpenOriginal = onOpenOriginal,
                         thumbnail = thumbnail,
@@ -252,16 +237,15 @@ internal fun NowPlayingScreen(
                         },
                     )
                 },
-                lyrics = { topOverlap, modifier ->
+                lyrics = { anchor ->
                     LandscapeNowPlayingLyrics(
                         player = player,
                         mediaId = media?.id,
                         androidPresentation = true,
                         reducedMotion = reducedMotion,
                         palette = darkPalette,
-                        topOverlap = topOverlap,
+                        anchor = anchor,
                         plainLyrics = plainLyrics,
-                        modifier = modifier,
                     )
                 },
             )
@@ -614,7 +598,7 @@ private fun NowPlayingArtwork(
         animationSpec = if (reducedMotion) snap() else MaterialTheme.motionScheme.slowSpatialSpec(),
         label = "nowPlayingArtworkScale",
     )
-    val frameShape = if (landscape) RoundedCornerShape(6.dp) else MaterialTheme.shapes.extraLarge
+    val frameShape = if (landscape) RoundedCornerShape(12.dp) else MaterialTheme.shapes.extraLarge
     Box(
         modifier = modifier
             .aspectRatio(1f)

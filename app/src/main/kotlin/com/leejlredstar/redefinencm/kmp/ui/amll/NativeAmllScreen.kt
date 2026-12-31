@@ -7,6 +7,7 @@
  * Modified for RedefineNCM KMP on 2026-07-27.
  * From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15.
  * Modified 2026-12-29: separate the lyric viewport and persistent controls on spacious windows.
+ * Modified 2026-12-31: remove the unused inline navigation bar extension.
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 package com.leejlredstar.redefinencm.kmp.ui.amll
@@ -24,11 +25,9 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.waterfall
 import androidx.compose.foundation.layout.widthIn
@@ -290,30 +289,14 @@ internal fun amllStatusBarOverlap(safeTop: Int, density: Density): Int {
 internal fun amllStatusBarOverlap(safeTop: Int, statusBarTop: Int, obstructedTop: Int): Int =
     if (safeTop == statusBarTop) (safeTop - obstructedTop).coerceAtLeast(0) else 0
 
-@Composable
-internal fun amllNavigationBarOverlap(safeBottom: Int, density: Density): Int {
-    val bottomObstructions = WindowInsets.displayCutout.union(WindowInsets.captionBar).union(WindowInsets.waterfall)
-    return amllNavigationBarOverlap(
-        safeBottom = safeBottom,
-        // A gesture handle is a transparent navigation bar too; an IME or a caption is not.
-        chromeBottom = WindowInsets.navigationBars.union(WindowInsets.systemGestures).getBottom(density),
-        obstructedBottom = bottomObstructions.getBottom(density),
-    )
-}
-
-/** Unreserve only the transparent navigation bar, not a taller inset or physical obstruction. */
-internal fun amllNavigationBarOverlap(safeBottom: Int, chromeBottom: Int, obstructedBottom: Int): Int =
-    if (safeBottom == chromeBottom) (safeBottom - obstructedBottom).coerceAtLeast(0) else 0
-
 /**
- * Give a lyric pane the window edges behind the transparent system bars. A pane that starts
+ * Give a lyric pane the window edge behind the transparent status bar. A pane that starts
  * below another one does not reach back through the separating fold to the window edge.
  */
 internal fun amllLyricViewport(
     pane: IntRect,
     statusBarOverlap: Int,
     fold: PlaybackFold?,
-    navigationBarOverlap: Int = 0,
 ): IntRect {
     if (pane.isEmpty) return pane
     val top = if (pane.top == 0 && statusBarOverlap > 0) {
@@ -322,7 +305,7 @@ internal fun amllLyricViewport(
     } else {
         pane.top
     }
-    return pane.copy(top = top, bottom = pane.bottom + navigationBarOverlap)
+    return pane.copy(top = top)
 }
 
 internal data class AmllReflowLayout(
