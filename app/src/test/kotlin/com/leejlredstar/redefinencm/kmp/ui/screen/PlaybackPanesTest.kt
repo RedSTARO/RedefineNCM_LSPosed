@@ -92,7 +92,7 @@ class PlaybackPanesTest {
         }
     }
 
-    @Test fun unfoldedPlayerBalancesTheStackAndFitsLongerLinesInsideTheSafeArea() = with(Density(2.75f)) {
+    @Test fun unfoldedPlayerKeepsOriginalLyricTypeBesideTheSmallerDeck() = with(Density(2.75f)) {
         val safe = IntRect(0, 0, 2364, 1672 - 140)
         val panes = checkNotNull(landscapePlayerPanes(safe, this, null, true))
         val deck = panes.deckLayout(this)
@@ -110,8 +110,8 @@ class PlaybackPanesTest {
         assertEquals(scene.controls.bottom, scene.footer.bottom)
         val visuals = inlineLyricVisuals(scene.words.width.toDp(), scene.words.height.toDp(), scene.lyricAnchor, false)
         assertEquals(cover.center.y.toDouble(), scene.words.top + visuals.alignPosition * scene.words.height, 1.0)
-        assertEquals(26.55f, visuals.baseFontSizeSp, 0.25f)
-        assertTrue(visuals.baseFontSizeSp * 14.5f <= scene.words.width.toDp().value)
+        assertEquals(88.72f, visuals.baseFontSizeSp.dp.toPx(), 0.1f)
+        assertEquals(0.2f, visuals.inactiveLineOpacity, 0f)
         assertTrue(visuals.springEnabled)
         val full = calculateAmllLyricVisualParameters(400f, 600f, false)
         assertEquals(0.35, full.alignPosition, 0.0)
@@ -152,7 +152,10 @@ class PlaybackPanesTest {
                 assertEquals(scene.controls.bottom, scene.footer.bottom)
                 val visual = inlineLyricVisuals(scene.words.width.toDp(), scene.words.height.toDp(), scene.lyricAnchor, true)
                 assertFalse(visual.springEnabled || visual.animatedScrollEnabled)
-                assertTrue(visual.baseFontSizeSp <= 32f)
+                val original = calculateAmllLyricVisualParameters(
+                    scene.words.width.toDp().value, scene.words.height.toDp().value, reducedMotion = true,
+                )
+                assertEquals(original.copy(alignPosition = scene.lyricAnchor), visual)
             }
         }
     }

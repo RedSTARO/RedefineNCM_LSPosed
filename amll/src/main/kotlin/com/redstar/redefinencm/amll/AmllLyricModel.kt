@@ -375,7 +375,6 @@ data class AmllLyricVisualParameters(
     val animatedScrollEnabled: Boolean,
     val transitionDurationMs: Int,
     val alignPosition: Double = 0.35,
-    val maxBlurDp: Float = Float.POSITIVE_INFINITY,
 )
 
 fun calculateAmllLyricVisualParameters(

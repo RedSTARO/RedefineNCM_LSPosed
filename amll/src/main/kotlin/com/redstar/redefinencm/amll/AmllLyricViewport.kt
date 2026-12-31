@@ -1,5 +1,5 @@
 // Android adaptation for RedefineNCM_LSPosed, 2026-12-14. SPDX-License-Identifier: AGPL-3.0-only
-// Modified 2026-12-31: honor pane-specific group alignment, contrast and blur limits.
+// Modified 2026-12-31: honor pane-specific group alignment without overriding AMLL's styling.
 /*
  * Native Compose translation of @applemusic-like-lyrics/core 0.5.2:
  * packages/core/src/lyric-player/base/{index,scroll,group}.ts,
@@ -1493,12 +1493,12 @@ private fun AmllLyricGroupContent(
     // The CSS transitions on opacity / filter / background-color. Their targets change only
     // when the engine lays out; the animated values are read from draw-phase blocks below.
     val renderedOpacity = animateFloatAsState(
-        targetValue = opacityTarget.toFloat().coerceIn(parameters.inactiveLineOpacity, 1f),
+        targetValue = opacityTarget.toFloat().coerceIn(0f, 1f),
         animationSpec = transitionSpec,
         label = "amll-group-opacity-${group.id}",
     )
     val renderedBlurPx = animateFloatAsState(
-        targetValue = if (viewportHovered) 0f else blurTarget.toFloat().coerceAtMost(parameters.maxBlurDp),
+        targetValue = if (viewportHovered) 0f else blurTarget.toFloat(),
         animationSpec = transitionSpec,
         label = "amll-group-blur-${group.id}",
     )

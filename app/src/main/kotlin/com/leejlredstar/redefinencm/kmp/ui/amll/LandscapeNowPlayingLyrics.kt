@@ -1,6 +1,6 @@
 // From RedefineNCM_KMP@8c2cc52, adapted for LSPosed on 2026-12-15. SPDX-License-Identifier: AGPL-3.0-only
 // Modified 2026-12-29: retain the untimed lyric position across playback layouts.
-// Modified 2026-12-31: size and align inline lyrics within the measured reading area.
+// Modified 2026-12-31: align inline lyrics to the artwork with the original AMLL typography.
 package com.leejlredstar.redefinencm.kmp.ui.amll
 
 import androidx.compose.foundation.layout.Box
@@ -28,14 +28,13 @@ import com.redstar.redefinencm.amll.calculateAmllLyricVisualParameters
 import com.leejlredstar.redefinencm.kmp.player.PlatformPlayer
 import com.leejlredstar.redefinencm.kmp.ui.theme.ContentAccentPalette
 
-/** Allow about 13 full-width characters after AMLL's side insets, and several groups on short panes. */
+/** The deck determines the current line's position, not its type size or emphasis. */
 internal fun inlineLyricVisuals(width: Dp, height: Dp, anchor: Double, reducedMotion: Boolean) =
     calculateAmllLyricVisualParameters(
         viewportWidthDp = width.value,
         viewportHeightDp = height.value,
         reducedMotion = reducedMotion,
-        maxBaseFontSizeDp = minOf(width.value / 15f, height.value / 16f).coerceIn(18f, 32f),
-    ).copy(alignPosition = anchor, inactiveLineOpacity = 0.44f, maxBlurDp = 1.2f)
+    ).copy(alignPosition = anchor)
 
 /** Host the full-lyric page's viewport in just the right pane, under no transport overlay. */
 @Composable
