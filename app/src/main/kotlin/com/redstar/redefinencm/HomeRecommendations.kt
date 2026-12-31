@@ -146,14 +146,69 @@ internal fun recommendationColumns(
     return PageFold(width - right, width - right)
 }
 
+private data class HeadingFit(val header: View, val width: Int, val lift: Int)
+
+/** The greeting is a separate holder above the cards, but the song title is part of the
+ * three-track holder. Align the actual labels, not the differently padded holder tops. */
+private fun ViewGroup.headingFit(songs: View, tracks: View, columnStart: Int): HeadingFit? {
+    if (javaClass.simpleName != "DSLWrapperViewV2" || height !in dp(32)..dp(100) || visibility != View.VISIBLE) return null
+    val band = group(0)?.group(0)?.group(0) ?: return null
+    val greeting = band.getChildAt(band.childCount - 1) ?: return null
+    if (greeting.javaClass.simpleName != "RecommendGreetTextView" || greeting.visibility != View.VISIBLE ||
+        greeting.height <= 0) return null
+
+    val block = (songs as? ViewGroup)?.group(0)?.group(0) ?: return null
+    val header = block.group(0) ?: return null
+    if (tracks.parent !== block || header.top != 0 || header.bottom != tracks.top || header.left != 0 ||
+        header.visibility != View.VISIBLE || band.visibility != View.VISIBLE || header.childCount !in 1..6) return null
+    // 9.6.50 leaves zero-sized image slots either side of the label. Only a single
+    // visible title plus an empty action container is safe to narrow.
+    var title: View? = null
+    for (i in 0 until header.childCount) {
+        val child = header.getChildAt(i)
+        if (child.visibility != View.VISIBLE || child.width <= 0 || child.height <= 0) continue
+        if (child.javaClass.simpleName == "GXText" && title == null) {
+            title = child
+        } else if (child !is ViewGroup || child.isClickable ||
+            (0 until child.childCount).any { child.getChildAt(it).visibility == View.VISIBLE }) return null
+    }
+
+    val rect = Rect()
+    greeting.getDrawingRect(rect)
+    offsetDescendantRectToMyCoords(greeting, rect)
+    val center = rect.centerY()
+    title?.getDrawingRect(rect) ?: return null
+    songs.offsetDescendantRectToMyCoords(title, rect)
+    val lift = height - center + rect.centerY()
+    if (lift !in 1..height || lift > tracks.top + dp(8)) return null
+
+    // The native header itself is clickable. Constrain its real hit area so the greeting's
+    // right-aligned membership button stays usable. Keep the original stacking if too tight.
+    val headerWidth = rect.right + rect.left
+    if (rect.left < 0 || columnStart + headerWidth > width) return null
+    for (action in band.touchables) {
+        if (action === greeting) continue
+        action.getDrawingRect(rect)
+        offsetDescendantRectToMyCoords(action, rect)
+        if (rect.right > columnStart && rect.left < columnStart + headerWidth) return null
+    }
+    return HeadingFit(header, headerWidth, lift)
+}
+
 internal class RecommendationPair private constructor(
     val cards: View, val songs: View, private val width: Int, private val columns: PageFold, private val fold: PageFold?,
     private val carousel: View, private val tracks: View,
 ) {
-    private val rise = cards.height
+    private val cardHeight = cards.height
     private val songHeight = songs.height
-    private val cardBounds = Rect(0, 0, columns.before, rise)
+    private val cardBounds = Rect(0, 0, columns.before, cardHeight)
     private val songBounds = Rect(0, 0, width - columns.after, songHeight)
+    private val originalBottom = (songs.layoutParams as MarginLayoutParams).bottomMargin
+    private var heading: HeadingFit? = null
+    private val rise get() = cardHeight + (heading?.lift ?: 0)
+    // Keep a positive decorated height for the linear layout manager even when the left
+    // column is taller. The extra pixel belongs to the existing spacer below the cards.
+    private val bottom get() = originalBottom + (rise + 1 - songHeight).coerceAtLeast(0)
 
     companion object {
         fun create(
@@ -175,7 +230,7 @@ internal class RecommendationPair private constructor(
 
     fun matches(feed: ViewGroup, currentFold: PageFold? = null) = currentFold == fold && feed.width == width &&
         cards.parent === feed && songs.parent === feed &&
-        cards.height == rise && songs.height == songHeight &&
+        cards.height == cardHeight && songs.height == songHeight &&
         carousel.parent != null && tracks.parent != null &&
         feed.indexOfChild(songs) == feed.indexOfChild(cards) + 1
 
@@ -184,9 +239,7 @@ internal class RecommendationPair private constructor(
         val b = songs.layoutParams as MarginLayoutParams
         a.rightMargin = width - columns.before
         b.leftMargin = columns.after
-        // The two cells occupy one row in the linear layout manager. Its decorated
-        // extent ends at the taller cell's bottom, so later cards move up as well.
-        b.topMargin = -rise
+        b.topMargin = -cardHeight
         cards.clipBounds = cardBounds
         songs.clipBounds = songBounds
         fitCarousels()
@@ -199,6 +252,29 @@ internal class RecommendationPair private constructor(
     fun fitCarousels() {
         carousel.viewport(columns.before)
         tracks.viewport(width - columns.after)
+        val feed = cards.parent as? ViewGroup ?: return
+        val index = feed.indexOfChild(cards)
+        // When the greeting scrolls out first, keep the lift until the pair is recycled.
+        if (index > 0) {
+            val next = feed.group(index - 1)?.takeIf { it.bottom == cards.top && it.width == width }
+                ?.headingFit(songs, tracks, columns.after)
+            if (next != heading) {
+                restoreHeader()
+                heading = next
+                val margins = songs.layoutParams as MarginLayoutParams
+                margins.topMargin = -rise
+                // Lifting the title can make the cards the taller column. Keep the next
+                // holder below both, without leaving the old header-sized gap.
+                margins.bottomMargin = bottom
+                songs.requestLayout()
+            }
+        }
+        heading?.let { it.header.viewport(it.width) }
+    }
+
+    private fun restoreHeader() {
+        val old = heading ?: return
+        if (old.header.isAttachedToWindow && old.header.width == old.width) old.header.viewport(width)
     }
 
     private fun View.viewport(target: Int) {
@@ -220,10 +296,12 @@ internal class RecommendationPair private constructor(
         if (b != null && b.leftMargin == columns.after && b.topMargin == -rise) {
             b.leftMargin = 0
             b.topMargin = 0
+            if (b.bottomMargin == bottom) b.bottomMargin = originalBottom
             songs.requestLayout()
         }
         // A holder can detach in the middle of RecyclerView's layout. Its next measurement
         // will restore the full-width carousel; never re-enter a detached holder's layout.
+        restoreHeader()
         if (carousel.isAttachedToWindow && carousel.width == columns.before) carousel.viewport(width)
         if (tracks.isAttachedToWindow && tracks.width == width - columns.after) tracks.viewport(width)
     }
